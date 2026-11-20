@@ -1,0 +1,104 @@
+package api_test
+
+import (
+	"encoding/base64"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// TestCaptureIV0E holds POST /i/v0/e/ (D3), the capture path posthog-js
+// sends to by default. It answers as /e/ does: 200 {"status":"Ok"}, plain-text
+// rejections (ph-ee-007: no api_key is 401 'event submitted without an
+// api_key'; ph-ee-014: no event name, no distinct_id, a malformed or an empty
+// body are 400), and it takes posthog-js's wire forms: JSON, the form-encoded
+// base64 'data=' body and gzip-js.
+func TestCaptureIV0E(t *testing.T) {
+	const path = "/i/v0/e/"
+	event := `{"api_key":"phc_k","event":"$pageview","distinct_id":"js-1","properties":{"$current_url":"http://x"}}`
+
+	t.Run("json body", func(t *testing.T) {
+		srv, tc := setupPostHog(t)
+		resp := postRaw(t, srv.URL, path, "application/json", []byte(event))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d, want 200", resp.StatusCode)
+		}
+		if got := bodyOf(t, resp); got != `{"status":"Ok"}` {
+			t.Errorf("body %q", got)
+		}
+		r := tc.Get("/admin/events?event=" + url.QueryEscape("$pageview"))
+		r.AssertStatus(200)
+		if n := len(r.JSONMap()["events"].([]any)); n != 1 {
+			t.Fatalf("%d events stored, want 1", n)
+		}
+	})
+
+	t.Run("form-encoded base64 data", func(t *testing.T) {
+		srv, tc := setupPostHog(t)
+		form := "data=" + url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(event)))
+		resp := postRaw(t, srv.URL, path+"?compression=base64&ip=0&ver=1.0", "application/x-www-form-urlencoded", []byte(form))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d, want 200", resp.StatusCode)
+		}
+		resp.Body.Close()
+		r := tc.Get("/admin/events?event=" + url.QueryEscape("$pageview"))
+		r.AssertStatus(200)
+		if n := len(r.JSONMap()["events"].([]any)); n != 1 {
+			t.Fatalf("%d events stored, want 1", n)
+		}
+	})
+
+	t.Run("gzip-js body", func(t *testing.T) {
+		srv, tc := setupPostHog(t)
+		resp := postRaw(t, srv.URL, path+"?compression=gzip-js", "text/plain", gzipBytes(t, []byte(event)))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d, want 200", resp.StatusCode)
+		}
+		resp.Body.Close()
+		r := tc.Get("/admin/events?event=" + url.QueryEscape("$pageview"))
+		r.AssertStatus(200)
+		if n := len(r.JSONMap()["events"].([]any)); n != 1 {
+			t.Fatalf("%d events stored, want 1", n)
+		}
+	})
+
+	rejections := []struct {
+		name, body string
+		status     int
+		want       string
+	}{
+		{"no api_key", `{"event":"pv","distinct_id":"u"}`, 401, "event submitted without an api_key"},
+		{"no event name", `{"api_key":"phc_k","distinct_id":"u"}`, 400, "failed to hydrate events from request: non-engage request missing event name attribute"},
+		{"no distinct_id", `{"api_key":"phc_k","event":"pv"}`, 400, "event submitted without a distinct_id"},
+		{"malformed body", `{`, 400, "failed to parse request: "},
+		{"empty body", ``, 400, "request missing data payload"},
+	}
+	for _, rc := range rejections {
+		rc := rc
+		t.Run("rejects "+rc.name, func(t *testing.T) {
+			srv, tc := setupPostHog(t)
+			resp := postRaw(t, srv.URL, path, "application/json", []byte(rc.body))
+			if resp.StatusCode != rc.status {
+				t.Fatalf("status %d, want %d", resp.StatusCode, rc.status)
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+				t.Errorf("content-type %q, want text/plain", ct)
+			}
+			if got := bodyOf(t, resp); !strings.HasPrefix(got, rc.want) {
+				t.Errorf("body %q, want prefix %q", got, rc.want)
+			}
+			assertNoEvents(t, tc)
+		})
+	}
+
+	t.Run("an unknown token is accepted", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		resp := postRaw(t, srv.URL, path, "application/json",
+			[]byte(`{"api_key":"phc_`+strings.Repeat("x", 40)+`","event":"pv","distinct_id":"u"}`))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d, want 200: capture has no token check (ph-ee-007)", resp.StatusCode)
+		}
+		resp.Body.Close()
+	})
+}

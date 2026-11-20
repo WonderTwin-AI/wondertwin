@@ -31,9 +31,9 @@ func NewHandler(s *store.MemoryStore, mw *twincore.Middleware) *Handler {
 
 // Routes mounts the PostHog API routes and admin extras.
 func (h *Handler) Routes(r chi.Router) {
-	// PostHog ingest routes. /capture, /e, /batch, /decide and /flags require a
+	// PostHog ingest routes. /capture, /e, /i/v0/e, /batch, /decide and /flags require a
 	// non-empty project key — any of the sources resolveAPIKey checks — and
-	// answer 401 without one: /capture, /e and /batch with the capture
+	// answer 401 without one: /capture, /e, /i/v0/e and /batch with the capture
 	// service's text/plain body (ingest_errors.go), /decide and /flags with
 	// noKeyError's JSON object. Any key is accepted: this twin has no
 	// project registry, so the check is admission only. local_evaluation is not
@@ -47,6 +47,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/batch/", h.BatchCapture)
 		r.Post("/e", h.CaptureEvent) // JS SDK alternative endpoint
 		r.Post("/e/", h.CaptureEvent)
+		// posthog-js's current default capture path: same handler, validation
+		// and rejection bodies as /e/ (ph-ee-007, ph-ee-014).
+		r.Post("/i/v0/e", h.CaptureEvent)
+		r.Post("/i/v0/e/", h.CaptureEvent)
 		r.Post("/decide/", h.Decide) // Feature flag evaluation
 		r.Post("/decide", h.Decide)
 		r.Post("/flags", h.Flags) // Feature flags v2
