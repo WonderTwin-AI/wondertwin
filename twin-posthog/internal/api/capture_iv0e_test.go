@@ -102,3 +102,69 @@ func TestCaptureIV0E(t *testing.T) {
 		resp.Body.Close()
 	})
 }
+
+// TestCaptureEventArray holds a JSON array of events on /i/v0/e/ and /e/, the
+// body posthog-js's request queue flushes (INFERENCE from posthog-js source,
+// not observed on the vendor), plain, base64-wrapped and gzip-js. Every event
+// is stored; one rejected event rejects the request and stores nothing.
+func TestCaptureEventArray(t *testing.T) {
+	arr := `[{"event":"$pageview","distinct_id":"js-1","properties":{"$token":"phc_k"}},` +
+		`{"event":"$pageleave","properties":{"$token":"phc_k","distinct_id":"js-1"}}]`
+	forms := []struct {
+		name, query, contentType string
+		body                     []byte
+	}{
+		{"json", "", "application/json", []byte(arr)},
+		{"base64 form", "?compression=base64", "application/x-www-form-urlencoded",
+			[]byte("data=" + url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(arr))))},
+		{"gzip-js", "?compression=gzip-js", "text/plain", gzipBytes(t, []byte(arr))},
+	}
+	rejections := []struct {
+		name, body string
+		status     int
+		want       string
+	}{
+		{"no api_key", `[{"event":"pv","distinct_id":"u"}]`, 401, "event submitted without an api_key"},
+		{"empty array", `[]`, 401, "event submitted without an api_key"},
+		{"one event missing distinct_id", `[{"api_key":"phc_k","event":"pv","distinct_id":"u"},{"event":"pv"}]`, 400, "event submitted without a distinct_id"},
+		{"malformed array", `[{"api_key":"phc_k"`, 400, "failed to parse request: "},
+	}
+	for _, route := range []string{"/i/v0/e/", "/e/"} {
+		for _, f := range forms {
+			f := f
+			t.Run(route+" "+f.name, func(t *testing.T) {
+				srv, tc := setupPostHog(t)
+				resp := postRaw(t, srv.URL, route+f.query, f.contentType, f.body)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status %d, want 200: %s", resp.StatusCode, bodyOf(t, resp))
+				}
+				resp.Body.Close()
+				r := tc.Get("/admin/events?distinct_id=js-1")
+				r.AssertStatus(200)
+				events := r.JSONMap()["events"].([]any)
+				if len(events) != 2 {
+					t.Fatalf("%d events stored, want 2", len(events))
+				}
+				for _, e := range events {
+					if tok := e.(map[string]any)["token"]; tok != "phc_k" {
+						t.Errorf("event token %v, want phc_k", tok)
+					}
+				}
+			})
+		}
+		for _, rc := range rejections {
+			rc := rc
+			t.Run(route+" rejects "+rc.name, func(t *testing.T) {
+				srv, tc := setupPostHog(t)
+				resp := postRaw(t, srv.URL, route, "application/json", []byte(rc.body))
+				if resp.StatusCode != rc.status {
+					t.Fatalf("status %d, want %d", resp.StatusCode, rc.status)
+				}
+				if got := bodyOf(t, resp); !strings.HasPrefix(got, rc.want) {
+					t.Errorf("body %q, want prefix %q", got, rc.want)
+				}
+				assertNoEvents(t, tc)
+			})
+		}
+	}
+}
