@@ -2378,11 +2378,6 @@ var responseSchemas = map[string][]responseProp{
 	"payment_pages_checkout_session_tax_id_collection": {},
 	"payment_pages_checkout_session_total_details": {
 		{"amount_shipping", fillNull, ""},
-		{"breakdown", fillEmptyObject, "payment_pages_checkout_session_total_details_resource_breakdown"},
-	},
-	"payment_pages_checkout_session_total_details_resource_breakdown": {
-		{"discounts", fillEmptyArray, "line_items_discount_amount"},
-		{"taxes", fillEmptyArray, "line_items_tax_amount"},
 	},
 	"payment_pages_private_card_payment_method_options_resource_restrictions": {
 		{"brands_blocked", fillEmptyArray, ""},

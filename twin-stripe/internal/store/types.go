@@ -611,8 +611,9 @@ type CheckoutSession struct {
 	AmountTotal   int64              `json:"amount_total"`
 	LineItems     []CheckoutLineItem `json:"line_items,omitempty"`
 
-	// Set only when the session uses automatic tax, so other sessions
-	// render as before.
+	// Set on every session: by Stripe Tax when the session uses automatic
+	// tax, and otherwise to the untaxed totals. A session stored before they
+	// were set renders the untaxed totals.
 	AmountSubtotal *int64                `json:"amount_subtotal,omitempty"`
 	AutomaticTax   *CheckoutAutomaticTax `json:"automatic_tax,omitempty"`
 	TotalDetails   *CheckoutTotalDetails `json:"total_details,omitempty"`
