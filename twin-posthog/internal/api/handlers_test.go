@@ -102,6 +102,32 @@ func TestBatchCapture(t *testing.T) {
 	}
 }
 
+func TestLegacyBatchIgnoresClientUUID(t *testing.T) {
+	_, tc := setupPostHog(t)
+
+	const shared = "01890a5d-ac96-774b-b9aa-123456789abc"
+	resp := tc.Post("/batch", map[string]any{
+		"api_key": "phc_test_key",
+		"batch": []map[string]any{
+			{"event": "signup", "distinct_id": "user_1", "uuid": shared},
+			{"event": "login", "distinct_id": "user_1", "uuid": shared},
+		},
+	})
+	resp.AssertStatus(200)
+
+	resp = tc.Get("/admin/events")
+	resp.AssertStatus(200)
+	events := resp.JSONMap()["events"].([]any)
+	if len(events) != 2 {
+		t.Fatalf("expected 2 events stored, got %d", len(events))
+	}
+	for _, e := range events {
+		if id := e.(map[string]any)["uuid"]; id == shared {
+			t.Errorf("legacy event stored under client uuid %v, want a store-assigned id", id)
+		}
+	}
+}
+
 // --- Identify Tests ---
 
 func TestIdentifyViaCapture(t *testing.T) {

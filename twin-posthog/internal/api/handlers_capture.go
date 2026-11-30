@@ -13,10 +13,10 @@ import (
 // captureRequest represents a PostHog capture request body.
 type captureRequest struct {
 	APIKey string `json:"api_key"`
-	// UUID is the event's own id. Capture v1 requires one per event and keys
-	// its per-event results by it; legacy capture leaves it empty and the
-	// store assigns one.
-	UUID       string         `json:"uuid,omitempty"`
+	// UUID is the event's own id. Capture v1 sets it in code from each
+	// event's required uuid; it is never decoded from a legacy body, so
+	// legacy capture leaves it empty and the store assigns one.
+	UUID       string         `json:"-"`
 	Event      string         `json:"event"`
 	DistinctID string         `json:"distinct_id"`
 	Properties map[string]any `json:"properties,omitempty"`
