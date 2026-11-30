@@ -27,8 +27,8 @@ var errIngestBodyTooLarge = errors.New("request body exceeds the maximum ingest 
 
 // readCaptureBody reads a PostHog ingest body, transparently handling the
 // compression and form-wrapping variants emitted by posthog-js and other SDKs.
-// Every ingest endpoint — /capture, /e, /batch, /decide and /flags — reads its
-// body through here, so all of them accept the same shapes.
+// Every ingest endpoint — /capture, /e, /i/v0/e, /batch, /decide and /flags —
+// reads its body through here, so all of them accept the same shapes.
 //
 // Supported shapes:
 //   - Raw JSON

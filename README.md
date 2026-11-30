@@ -137,8 +137,8 @@ Works with any test framework. Go, Python, Node, Rust, Java — if it speaks HTT
 | **Logo.dev** | Logo image retrieval | 4116 |
 
 Twins reject unauthenticated calls the way the real service does. The PostHog
-twin, for example, answers `401 invalid_api_key` on `/capture`, `/e`, `/batch`,
-`/decide` and `/flags` when no project key is present — in the body, the
+twin, for example, answers `401 invalid_api_key` on `/capture`, `/e`, `/i/v0/e`,
+`/batch`, `/decide` and `/flags` when no project key is present — in the body, the
 `X-PostHog-Api-Key` or `Authorization` header, the `?api_key` query param, or
 `properties.$token`. Any non-empty key is accepted; twins check that a
 credential was sent, not that it is the right one. The Stripe app emulator is
