@@ -12,7 +12,11 @@ import (
 
 // captureRequest represents a PostHog capture request body.
 type captureRequest struct {
-	APIKey     string         `json:"api_key"`
+	APIKey string `json:"api_key"`
+	// UUID is the event's own id. Capture v1 sets it in code from each
+	// event's required uuid; it is never decoded from a legacy body, so
+	// legacy capture leaves it empty and the store assigns one.
+	UUID       string         `json:"-"`
 	Event      string         `json:"event"`
 	DistinctID string         `json:"distinct_id"`
 	Properties map[string]any `json:"properties,omitempty"`
@@ -338,7 +342,10 @@ func (h *Handler) storeEvent(req captureRequest, token string) {
 		ts = now.Format(time.RFC3339)
 	}
 
-	id := h.store.Events.NextID()
+	id := req.UUID
+	if id == "" {
+		id = h.store.Events.NextID()
+	}
 
 	// Fold a top-level $set (posthog-go) into a copy of properties.$set, so the
 	// stored event reads back the same as one sent by posthog-python or

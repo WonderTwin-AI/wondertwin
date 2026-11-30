@@ -36,7 +36,9 @@ func (h *Handler) Routes(r chi.Router) {
 	// answer 401 without one: /capture, /e, /i/v0/e and /batch with the capture
 	// service's text/plain body (ingest_errors.go), /decide and /flags with
 	// noKeyError's JSON object. Any key is accepted: this twin has no
-	// project registry, so the check is admission only. local_evaluation is not
+	// project registry, so the check is admission only. /i/v1/analytics/events
+	// (capture v1) instead takes a Bearer token and answers 401 with its own
+	// JSON error (capture_v1.go). local_evaluation is not
 	// gated here; real PostHog takes a personal API key for it.
 	r.Group(func(r chi.Router) {
 		r.Use(h.mw.FaultInjection)
@@ -51,6 +53,8 @@ func (h *Handler) Routes(r chi.Router) {
 		// and rejection bodies as /e/ (ph-ee-007, ph-ee-014).
 		r.Post("/i/v0/e", h.CaptureEvent)
 		r.Post("/i/v0/e/", h.CaptureEvent)
+		r.Post("/i/v1/analytics/events", h.CaptureV1) // capture v1, opt-in
+		r.Post("/i/v1/analytics/events/", h.CaptureV1)
 		r.Post("/decide/", h.Decide) // Feature flag evaluation
 		r.Post("/decide", h.Decide)
 		r.Post("/flags", h.Flags) // Feature flags v2

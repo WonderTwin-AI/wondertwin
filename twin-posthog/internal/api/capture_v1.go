@@ -9,15 +9,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
 )
 
 // Capture v1 (POST /i/v1/analytics/events) takes a Bearer token, four
 // PostHog-* headers and a body of {created_at, historical_migration?,
 // capture_internal?, batch[]}. This file parses and validates a request and
-// returns the record or the vendor's error; the route that serves it is a
-// later slice. The vendor has no docs page for v1 (ph-br-013, 404 on
-// 2026-11-16), so the wire format is the pinned capture service source plus
-// the answers observed on 2026-11-17 (ph-br-001, ph-br-002, ph-ref-013).
+// returns the record or the vendor's error, and CaptureV1 serves the route.
+// The vendor has no docs page for v1 (ph-br-013, 404 on 2026-11-16), so the
+// wire format is the pinned capture service source plus the answers observed
+// on 2026-11-17 (ph-br-001, ph-br-002, ph-ref-013).
 // Wording not marked observed is INFERENCE from the source.
 
 // captureV1ErrorURI is the error_uri every v1 error carries (observed).
@@ -262,4 +264,48 @@ func v1ParseErr(body []byte, err error) *captureV1Error {
 func validRFC3339(s string) bool {
 	_, err := time.Parse(time.RFC3339, s)
 	return err == nil
+}
+
+// CaptureV1 handles POST /i/v1/analytics/events. A valid request stores every
+// event and answers 200 {results: {<uuid>: {result: "ok"}}}, one entry per
+// event (ph-br-003, observed). A rejected request answers the vendor's JSON
+// error and stores nothing: one invalid event rejects the whole request
+// (ph-br-001, observed for a missing event name). Any uuid is accepted,
+// including an all-zeros or repeated one (ph-br-003); a repeated uuid is stored
+// once, which is INFERENCE (the vendor's storage of a duplicate was not
+// observed). The "ok" result is the only one this emulator produces:
+// "drop", "warning" and "retry" are vendor answers it never gives.
+func (h *Handler) CaptureV1(w http.ResponseWriter, r *http.Request) {
+	body, _, err := readCaptureBody(r)
+	if err != nil {
+		// INFERENCE: the vendor's answer to an undecodable or oversized body
+		// was not observed.
+		writeCaptureV1Error(w, v1Err(http.StatusBadRequest, "request_parsing_error",
+			"Failed to parse request body: %s", err.Error()))
+		return
+	}
+	batch, perr := parseCaptureV1(r.Header, body)
+	if perr != nil {
+		writeCaptureV1Error(w, perr)
+		return
+	}
+
+	results := make(map[string]map[string]string, len(batch.Batch))
+	for _, ev := range batch.Batch {
+		h.storeEvent(captureRequest{
+			UUID:       ev.UUID,
+			Event:      ev.Event,
+			DistinctID: ev.DistinctID,
+			Properties: ev.Properties,
+			Timestamp:  ev.Timestamp,
+		}, batch.Token)
+		results[ev.UUID] = map[string]string{"result": "ok"}
+	}
+	twincore.JSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// writeCaptureV1Error writes a v1 rejection as {error, error_description,
+// error_uri}.
+func writeCaptureV1Error(w http.ResponseWriter, e *captureV1Error) {
+	twincore.JSON(w, e.Status, e.body())
 }
