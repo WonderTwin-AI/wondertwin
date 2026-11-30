@@ -14,12 +14,65 @@ type StoredEvent struct {
 	ReceivedAt string         `json:"received_at"`
 }
 
-// FeatureFlag represents a PostHog feature flag configuration.
+// FeatureFlag is a PostHog feature flag record. Key, Enabled, Variant and
+// Payload are the shape the admin seed route and the evaluation routes read
+// today; Enabled is the vendor's "active". The remaining fields are the
+// management record (record-type-catalog.json, FeatureFlag): a numeric ID,
+// Version, Filters, soft-delete and archive flags, and audit fields. They are
+// omitted from JSON when empty, so a flag seeded in the legacy shape reads
+// back as before. Until the evaluation slices read Filters, Enabled, Variant
+// and Payload still decide an evaluation.
 type FeatureFlag struct {
 	Key     string `json:"key"`
 	Enabled bool   `json:"enabled"`
 	Variant string `json:"variant,omitempty"` // optional multivariate variant
 	Payload string `json:"payload,omitempty"` // optional JSON payload
+
+	ID        int                 `json:"id,omitempty"`
+	Name      string              `json:"name,omitempty"`
+	Filters   *FeatureFlagFilters `json:"filters,omitempty"`
+	Deleted   bool                `json:"deleted,omitempty"`
+	Archived  bool                `json:"archived,omitempty"`
+	Version   int                 `json:"version,omitempty"`
+	Tags      []string            `json:"tags,omitempty"`
+	CreatedBy map[string]any      `json:"created_by,omitempty"`
+	CreatedAt string              `json:"created_at,omitempty"`
+	UpdatedAt string              `json:"updated_at,omitempty"`
+}
+
+// FeatureFlagFilters is a flag's targeting: condition groups with rollout
+// percentages and properties, multivariate variants and payloads
+// (record-type-catalog.json, FeatureFlagFilters; ph-br-006). Properties stay
+// generic maps so every operator and property type the vendor sends
+// round-trips unchanged.
+type FeatureFlagFilters struct {
+	Groups                    []FlagConditionGroup `json:"groups,omitempty"`
+	Multivariate              *FlagMultivariate    `json:"multivariate,omitempty"`
+	Payloads                  map[string]string    `json:"payloads,omitempty"`
+	AggregationGroupTypeIndex *int                 `json:"aggregation_group_type_index,omitempty"`
+	FeatureEnrollment         *bool                `json:"feature_enrollment,omitempty"`
+	EarlyExit                 bool                 `json:"early_exit,omitempty"`
+}
+
+// FlagConditionGroup is one condition set. Sets are OR-ed; a set matches when
+// all its Properties match and the user falls inside RolloutPercentage.
+type FlagConditionGroup struct {
+	Properties                []map[string]any `json:"properties"`
+	RolloutPercentage         *float64         `json:"rollout_percentage,omitempty"`
+	Variant                   string           `json:"variant,omitempty"`
+	AggregationGroupTypeIndex *int             `json:"aggregation_group_type_index,omitempty"`
+}
+
+// FlagMultivariate holds a flag's variants; their rollout percentages sum to 100.
+type FlagMultivariate struct {
+	Variants []FlagVariant `json:"variants"`
+}
+
+// FlagVariant is one multivariate variant.
+type FlagVariant struct {
+	Key               string  `json:"key"`
+	Name              string  `json:"name,omitempty"`
+	RolloutPercentage float64 `json:"rollout_percentage"`
 }
 
 // Person represents an identified user with properties.
