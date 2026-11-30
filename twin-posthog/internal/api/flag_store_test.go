@@ -151,6 +151,25 @@ func TestFlagStore(t *testing.T) {
 		}
 	})
 
+	t.Run("flags loaded without ids get distinct ids in key order", func(t *testing.T) {
+		s := store.New()
+		seed := `{"feature_flags":{"b":{"key":"b"},"a":{"key":"a","enabled":true},"c":{"key":"c","id":5}}}`
+		if err := s.LoadState([]byte(seed)); err != nil {
+			t.Fatal(err)
+		}
+		flags := s.GetFeatureFlags()
+		if flags["a"].ID != 6 || flags["b"].ID != 7 || flags["c"].ID != 5 {
+			t.Errorf("ids a=%d b=%d c=%d, want 6, 7, 5", flags["a"].ID, flags["b"].ID, flags["c"].ID)
+		}
+		if got, ok := s.FlagByID(6); !ok || got.Key != "a" {
+			t.Errorf("FlagByID(6) = %+v, %v", got, ok)
+		}
+		next, _ := s.CreateFlag(store.FeatureFlag{Key: "d"})
+		if next.ID != 8 {
+			t.Errorf("created flag id = %d, want 8", next.ID)
+		}
+	})
+
 	t.Run("flags and the id counter join reset and state", func(t *testing.T) {
 		s := store.New()
 		_, _ = s.CreateFlag(store.FeatureFlag{Key: "one"})

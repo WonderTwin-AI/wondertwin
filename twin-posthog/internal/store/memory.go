@@ -223,8 +223,17 @@ func (s *MemoryStore) LoadState(data []byte) error {
 		s.FeatureFlags = snap.FeatureFlags
 	}
 	s.lastFlagID = snap.LastFlagID
-	for _, f := range s.FeatureFlags {
+	keys := make([]string, 0, len(s.FeatureFlags))
+	for k, f := range s.FeatureFlags {
 		s.noteFlagIDLocked(f.ID)
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if f := s.FeatureFlags[k]; f.ID == 0 {
+			f.ID = s.nextFlagIDLocked()
+			s.FeatureFlags[k] = f
+		}
 	}
 	return nil
 }
