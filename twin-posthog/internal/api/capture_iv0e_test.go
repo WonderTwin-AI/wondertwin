@@ -168,3 +168,57 @@ func TestCaptureEventArray(t *testing.T) {
 		}
 	}
 }
+
+// TestCapturePostHogJSEnvelope holds the two bodies posthog-js 1.455.4 sends
+// to /i/v0/e/ and /e/ (INFERENCE from that SDK's behaviour, not observed on the
+// vendor): an uncompressed {"api_key":..,"batch":[..]} envelope whose api_key
+// is the token for every event, and gzip bytes sent as text/plain with no
+// ?compression= parameter and no Content-Encoding header.
+func TestCapturePostHogJSEnvelope(t *testing.T) {
+	env := `{"api_key":"phc_env","batch":[{"event":"$pageview","distinct_id":"js-1"},` +
+		`{"event":"$pageleave","properties":{"distinct_id":"js-1"}}]}`
+	arr := `[{"event":"$pageview","distinct_id":"js-1","properties":{"$token":"phc_env"}},` +
+		`{"event":"$pageleave","properties":{"$token":"phc_env","distinct_id":"js-1"}}]`
+	forms := []struct {
+		name string
+		body []byte
+	}{
+		{"envelope", []byte(env)},
+		{"unmarked gzip envelope", gzipBytes(t, []byte(env))},
+		{"unmarked gzip array", gzipBytes(t, []byte(arr))},
+	}
+	for _, route := range []string{"/i/v0/e/", "/e/"} {
+		for _, f := range forms {
+			f := f
+			t.Run(route+" "+f.name, func(t *testing.T) {
+				srv, tc := setupPostHog(t)
+				resp := postRaw(t, srv.URL, route, "text/plain", f.body)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status %d, want 200: %s", resp.StatusCode, bodyOf(t, resp))
+				}
+				resp.Body.Close()
+				r := tc.Get("/admin/events?distinct_id=js-1")
+				r.AssertStatus(200)
+				events := r.JSONMap()["events"].([]any)
+				if len(events) != 2 {
+					t.Fatalf("%d events stored, want 2", len(events))
+				}
+				for _, e := range events {
+					if tok := e.(map[string]any)["token"]; tok != "phc_env" {
+						t.Errorf("event token %v, want phc_env", tok)
+					}
+				}
+			})
+		}
+		t.Run(route+" rejects envelope without api_key", func(t *testing.T) {
+			srv, tc := setupPostHog(t)
+			resp := postRaw(t, srv.URL, route, "text/plain",
+				[]byte(`{"batch":[{"event":"pv","distinct_id":"u"}]}`))
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status %d, want 401", resp.StatusCode)
+			}
+			resp.Body.Close()
+			assertNoEvents(t, tc)
+		})
+	}
+}

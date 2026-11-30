@@ -89,7 +89,8 @@ func eventKey(e captureRequest) string {
 // CaptureEvent handles POST /capture, POST /e and POST /i/v0/e.
 // Requires a project key; answers 401 without one. The body is one event or
 // a JSON array of events, the form posthog-js's request queue flushes
-// (INFERENCE from posthog-js source, not observed on the vendor). An array
+// (INFERENCE from posthog-js source, not observed on the vendor), or a
+// {api_key, batch} envelope as posthog-js 1.455.4 sends (INFERENCE). An array
 // takes its project key as /batch/ does: from the request, else from the first
 // event carrying one, and one rejected event rejects the whole request.
 func (h *Handler) CaptureEvent(w http.ResponseWriter, r *http.Request) {
@@ -144,8 +145,18 @@ func (h *Handler) CaptureEvent(w http.ResponseWriter, r *http.Request) {
 	ingestOK(w)
 }
 
+// captureBody is a single-event capture body, or the {"api_key":..,"batch":[..]}
+// envelope posthog-js 1.455.4 posts uncompressed captures in (INFERENCE from
+// that SDK's behaviour, not observed on the vendor).
+type captureBody struct {
+	captureRequest
+	Batch *[]captureRequest `json:"batch"`
+}
+
 // decodeCaptureEvents reads a capture body as a JSON array of events when it
-// is one, and as a single event otherwise.
+// is one, as the events of a {api_key, batch} envelope when it is one, with
+// the envelope's api_key applied to every event, and as a single event
+// otherwise.
 func decodeCaptureEvents(body []byte) ([]captureRequest, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
@@ -155,11 +166,20 @@ func decodeCaptureEvents(body []byte) ([]captureRequest, error) {
 		}
 		return events, nil
 	}
-	var req captureRequest
+	var req captureBody
 	if err := dec.Decode(&req); err != nil {
 		return nil, err
 	}
-	return []captureRequest{req}, nil
+	if req.Batch != nil {
+		events := *req.Batch
+		if req.APIKey != "" {
+			for i := range events {
+				events[i].APIKey = req.APIKey
+			}
+		}
+		return events, nil
+	}
+	return []captureRequest{req.captureRequest}, nil
 }
 
 // validateIngestEvent applies the checks every capture route makes on one
