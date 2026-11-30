@@ -86,8 +86,13 @@ func eventKey(e captureRequest) string {
 	return ""
 }
 
-// CaptureEvent handles POST /capture, POST /e.
-// Requires a project key; answers 401 without one.
+// CaptureEvent handles POST /capture, POST /e and POST /i/v0/e.
+// Requires a project key; answers 401 without one. The body is one event or
+// a JSON array of events, the form posthog-js's request queue flushes
+// (INFERENCE from posthog-js source, not observed on the vendor), or a
+// {api_key, batch} envelope as posthog-js 1.455.4 sends (INFERENCE). An array
+// takes its project key as /batch/ does: from the request, else from the first
+// event carrying one, and one rejected event rejects the whole request.
 func (h *Handler) CaptureEvent(w http.ResponseWriter, r *http.Request) {
 	body, formKey, err := readCaptureBody(r)
 	if err != nil {
@@ -98,30 +103,83 @@ func (h *Handler) CaptureEvent(w http.ResponseWriter, r *http.Request) {
 		ingestText(w, http.StatusBadRequest, msgNoPayload)
 		return
 	}
-	var req captureRequest
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
+	events, err := decodeCaptureEvents(body)
+	if err != nil {
 		ingestText(w, http.StatusBadRequest, msgParsePrefix+err.Error())
 		return
 	}
 
-	captureKey := req.APIKey
-	if captureKey == "" {
-		captureKey = formKey
+	token := ""
+	if len(events) > 0 {
+		captureKey := events[0].APIKey
+		if captureKey == "" {
+			captureKey = formKey
+		}
+		token = resolveAPIKey(r, captureKey, events[0].Properties)
+	} else {
+		token = resolveAPIKey(r, formKey, nil)
 	}
-	token := resolveAPIKey(r, captureKey, req.Properties)
+	for i := 1; token == "" && i < len(events); i++ {
+		token = eventKey(events[i])
+	}
 	if token == "" {
 		ingestText(w, http.StatusUnauthorized, msgNoAPIKey)
 		return
 	}
 
-	if msg := validateIngestEvent(&req); msg != "" {
-		ingestText(w, http.StatusBadRequest, msg)
+	if len(events) == 0 {
+		ingestText(w, http.StatusBadRequest, msgEmptyBatch)
 		return
 	}
+	for i := range events {
+		if msg := validateIngestEvent(&events[i]); msg != "" {
+			ingestText(w, http.StatusBadRequest, msg)
+			return
+		}
+	}
 
-	h.storeEvent(req, token)
+	for _, event := range events {
+		h.storeEvent(event, token)
+	}
 
 	ingestOK(w)
+}
+
+// captureBody is a single-event capture body, or the {"api_key":..,"batch":[..]}
+// envelope posthog-js 1.455.4 posts uncompressed captures in (INFERENCE from
+// that SDK's behaviour, not observed on the vendor).
+type captureBody struct {
+	captureRequest
+	Batch *[]captureRequest `json:"batch"`
+}
+
+// decodeCaptureEvents reads a capture body as a JSON array of events when it
+// is one, as the events of a {api_key, batch} envelope when it is one, with
+// the envelope's api_key applied to every event, and as a single event
+// otherwise.
+func decodeCaptureEvents(body []byte) ([]captureRequest, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		var events []captureRequest
+		if err := dec.Decode(&events); err != nil {
+			return nil, err
+		}
+		return events, nil
+	}
+	var req captureBody
+	if err := dec.Decode(&req); err != nil {
+		return nil, err
+	}
+	if req.Batch != nil {
+		events := *req.Batch
+		if req.APIKey != "" {
+			for i := range events {
+				events[i].APIKey = req.APIKey
+			}
+		}
+		return events, nil
+	}
+	return []captureRequest{req.captureRequest}, nil
 }
 
 // validateIngestEvent applies the checks every capture route makes on one

@@ -27,8 +27,8 @@ var errIngestBodyTooLarge = errors.New("request body exceeds the maximum ingest 
 
 // readCaptureBody reads a PostHog ingest body, transparently handling the
 // compression and form-wrapping variants emitted by posthog-js and other SDKs.
-// Every ingest endpoint — /capture, /e, /batch, /decide and /flags — reads its
-// body through here, so all of them accept the same shapes.
+// Every ingest endpoint — /capture, /e, /i/v0/e, /batch, /decide and /flags —
+// reads its body through here, so all of them accept the same shapes.
 //
 // Supported shapes:
 //   - Raw JSON
@@ -36,6 +36,7 @@ var errIngestBodyTooLarge = errors.New("request body exceeds the maximum ingest 
 //   - ?compression=gzip-js or ?compression=gzip — body (or "data" field) is gzip bytes
 //   - ?compression=base64 — body (or "data" field) is base64-encoded JSON
 //   - Content-Encoding: gzip — body is gzipped
+//   - Unmarked gzip bytes (magic 1f 8b), as posthog-js 1.455.4 sends them
 //
 // It returns the decoded body and, separately, any api_key posted as a sibling
 // form field of data=. The caller needs that key handed back because it is not
@@ -67,6 +68,12 @@ func readCaptureBody(r *http.Request) ([]byte, string, error) {
 
 	compression := r.URL.Query().Get("compression")
 	if compression == "" && strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
+		compression = "gzip"
+	}
+	// posthog-js 1.455.4 sends gzip-js bodies as text/plain and strips the
+	// ?compression= parameter, so unmarked gzip is recognised by its magic
+	// bytes (INFERENCE from that SDK's behaviour, not observed on the vendor).
+	if compression == "" && looksLikeGzip(raw) {
 		compression = "gzip"
 	}
 
