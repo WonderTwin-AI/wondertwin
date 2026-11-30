@@ -207,7 +207,9 @@ func (s *MemoryStore) flagIDCounter() int {
 	return s.lastFlagID
 }
 
-// LoadState replaces the full state from a JSON body.
+// LoadState replaces the full state from a JSON body. Seed files and states
+// saved before flags had ids carry flags without one; each gets the next id
+// above the highest supplied, in key order so the result is deterministic.
 func (s *MemoryStore) LoadState(data []byte) error {
 	var snap stateSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
