@@ -540,3 +540,22 @@ func TestCORSAllowHeadersOverride(t *testing.T) {
 		t.Errorf("override allow headers = %q, want X-Custom", got)
 	}
 }
+
+// The default fault body carries no numeric code: vendor SDKs that type
+// error.code as a string fail to decode a number.
+func TestFaultInjectionDefaultBody(t *testing.T) {
+	mw := NewMiddleware(&Config{}, slog.Default())
+	mw.Faults.Set("/v1/test", FaultConfig{StatusCode: 500, Rate: 1.0})
+	handler := mw.FaultInjection(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/test", nil))
+
+	want := `{"error":{"message":"injected fault","type":"api_error"}}`
+	if got := rec.Body.String(); got != want {
+		t.Errorf("default fault body = %s, want %s", got, want)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+}

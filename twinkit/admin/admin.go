@@ -91,8 +91,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/reset", h.handleReset)
 		r.Get("/state", h.handleGetState)
 		r.Post("/state", h.handleLoadState)
-		r.Post("/fault/{endpoint}", h.handleInjectFault)
-		r.Delete("/fault/{endpoint}", h.handleRemoveFault)
+		// The rest of the path is the endpoint: /admin/fault/v1/customers
+		// faults /v1/customers.
+		r.Post("/fault/*", h.handleInjectFault)
+		r.Delete("/fault/*", h.handleRemoveFault)
 		r.Get("/faults", h.handleListFaults)
 		r.Get("/requests", h.handleGetRequests)
 		r.Post("/webhooks/flush", h.handleFlushWebhooks)
@@ -136,7 +138,7 @@ func (h *Handler) handleLoadState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleInjectFault(w http.ResponseWriter, r *http.Request) {
-	endpoint := "/" + chi.URLParam(r, "endpoint")
+	endpoint := "/" + chi.URLParam(r, "*")
 
 	var fault twincore.FaultConfig
 	if err := json.NewDecoder(r.Body).Decode(&fault); err != nil {
@@ -152,7 +154,7 @@ func (h *Handler) handleInjectFault(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleRemoveFault(w http.ResponseWriter, r *http.Request) {
-	endpoint := "/" + chi.URLParam(r, "endpoint")
+	endpoint := "/" + chi.URLParam(r, "*")
 	if h.mw.Faults.Remove(endpoint) {
 		twincore.JSON(w, http.StatusOK, map[string]any{"status": "removed", "endpoint": endpoint})
 	} else {
