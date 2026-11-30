@@ -30,18 +30,18 @@ def admin(method, path):
     return resp.json() if resp.content else None
 
 
-def client(errors):
+def client(errors, **extra):
     # sync_mode sends each call before it returns, so a failure surfaces here.
     return Posthog(KEY, host=BASE, sync_mode=True, enable_local_evaluation=False,
-                   on_error=lambda e, batch: errors.append(str(e)))
+                   on_error=lambda e, batch: errors.append(str(e)), **extra)
 
 
-def case(name):
+def case(name, **extra):
     def wrap(fn):
         errors = []
         try:
             admin("POST", "/admin/reset")
-            c = client(errors)
+            c = client(errors, **extra)
             fn(c)
             c.shutdown()
             if errors:
@@ -87,6 +87,18 @@ def _(c):
     c.alias("u5", "u5-alias")
     got = admin("GET", "/admin/aliases")["aliases"]
     assert len(got) == 1 and got[0]["alias"] == "u5-alias", got
+
+
+# Capture v1 is opt-in (POST /i/v1/analytics/events, Bearer auth, four
+# PostHog-* headers). The same event must read back as on the legacy route.
+def _v1_view(c):
+    c.capture("v1_view", distinct_id="u6", properties={"plan": "pro"})
+    got = admin("GET", "/admin/events?event=v1_view")["events"]
+    assert len(got) == 1 and got[0]["distinct_id"] == "u6" and got[0]["properties"].get("plan") == "pro", got
+
+
+case("capture v1", capture_mode="v1")(_v1_view)
+case("capture v1 with gzip", capture_mode="v1", capture_compression="gzip")(_v1_view)
 
 
 for r in results:

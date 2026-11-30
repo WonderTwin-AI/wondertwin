@@ -51,6 +51,8 @@ func (h *Handler) Routes(r chi.Router) {
 		// and rejection bodies as /e/ (ph-ee-007, ph-ee-014).
 		r.Post("/i/v0/e", h.CaptureEvent)
 		r.Post("/i/v0/e/", h.CaptureEvent)
+		r.Post("/i/v1/analytics/events", h.CaptureV1) // capture v1, opt-in
+		r.Post("/i/v1/analytics/events/", h.CaptureV1)
 		r.Post("/decide/", h.Decide) // Feature flag evaluation
 		r.Post("/decide", h.Decide)
 		r.Post("/flags", h.Flags) // Feature flags v2

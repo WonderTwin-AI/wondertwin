@@ -49,12 +49,16 @@ func admin(method, path string, out any) error {
 
 // newClient builds a client that flushes at once and, on a failed send, fails
 // the case instead of retrying silently.
-func newClient(errs *[]error) posthog.Client {
-	c, err := posthog.NewWithConfig("phc_sdksmoke000000000000000000000000000000", posthog.Config{
+func newClient(errs *[]error, tweak func(*posthog.Config)) posthog.Client {
+	cfg := posthog.Config{
 		Endpoint:  base,
 		BatchSize: 1,
 		Callback:  failureRecorder{errs},
-	})
+	}
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	c, err := posthog.NewWithConfig("phc_sdksmoke000000000000000000000000000000", cfg)
 	if err != nil {
 		panic(err)
 	}
@@ -78,11 +82,11 @@ type eventsResp struct {
 
 func main() {
 	var results []map[string]any
-	check := func(name string, fn func(c posthog.Client) error) {
+	checkWith := func(name string, tweak func(*posthog.Config), fn func(c posthog.Client) error) {
 		var errs []error
 		err := admin("POST", "/admin/reset", nil)
 		if err == nil {
-			c := newClient(&errs)
+			c := newClient(&errs, tweak)
 			err = fn(c)
 			_ = c.Close()
 			if err == nil && len(errs) > 0 {
@@ -94,6 +98,12 @@ func main() {
 			r["detail"] = err.Error()
 		}
 		results = append(results, r)
+	}
+	check := func(name string, fn func(c posthog.Client) error) { checkWith(name, nil, fn) }
+	v1 := func(cfg *posthog.Config) { cfg.CaptureMode = posthog.CaptureModeAnalyticsV1 }
+	v1Gzip := func(cfg *posthog.Config) {
+		v1(cfg)
+		cfg.Compression = posthog.CompressionGzip
 	}
 
 	check("capture one event", func(c posthog.Client) error {
@@ -184,6 +194,29 @@ func main() {
 		}
 		return nil
 	})
+
+	// Capture v1 is opt-in (POST /i/v1/analytics/events, Bearer auth, four
+	// PostHog-* headers). The same event must read back as on the legacy route.
+	for _, mode := range []struct {
+		name  string
+		tweak func(*posthog.Config)
+	}{{"capture v1", v1}, {"capture v1 with gzip", v1Gzip}} {
+		checkWith(mode.name, mode.tweak, func(c posthog.Client) error {
+			props := posthog.NewProperties().Set("plan", "pro")
+			if err := c.Enqueue(posthog.Capture{DistinctId: "u6", Event: "v1_view", Properties: props}); err != nil {
+				return err
+			}
+			_ = c.Close()
+			var got eventsResp
+			if err := admin("GET", "/admin/events?event=v1_view", &got); err != nil {
+				return err
+			}
+			if len(got.Events) != 1 || got.Events[0].DistinctID != "u6" || got.Events[0].Properties["plan"] != "pro" {
+				return fmt.Errorf("want one v1_view for u6 with plan=pro, got %+v", got.Events)
+			}
+			return nil
+		})
+	}
 
 	enc := json.NewEncoder(os.Stdout)
 	failed := false
