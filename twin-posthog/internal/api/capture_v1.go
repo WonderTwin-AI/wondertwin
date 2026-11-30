@@ -16,9 +16,10 @@ import (
 // Capture v1 (POST /i/v1/analytics/events) takes a Bearer token, four
 // PostHog-* headers and a body of {created_at, historical_migration?,
 // capture_internal?, batch[]}. This file parses and validates a request and
-// returns the record or the vendor's error, and CaptureV1 serves the route. The vendor has no docs page for v1 (ph-br-013, 404 on
-// 2026-11-16), so the wire format is the pinned capture service source plus
-// the answers observed on 2026-11-17 (ph-br-001, ph-br-002, ph-ref-013).
+// returns the record or the vendor's error, and CaptureV1 serves the route.
+// The vendor has no docs page for v1 (ph-br-013, 404 on 2026-11-16), so the
+// wire format is the pinned capture service source plus the answers observed
+// on 2026-11-17 (ph-br-001, ph-br-002, ph-ref-013).
 // Wording not marked observed is INFERENCE from the source.
 
 // captureV1ErrorURI is the error_uri every v1 error carries (observed).
