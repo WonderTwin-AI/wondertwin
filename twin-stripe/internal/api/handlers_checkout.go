@@ -92,6 +92,7 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 	if automaticTaxRequested(r) {
 		h.applyCheckoutTax(&cs)
 	}
+	untaxedCheckoutTotals(&cs)
 
 	h.store.CheckoutSessions.Set(id, cs)
 	h.emitEvent("checkout.session.created", h.renderCheckoutSession(cs, false))
@@ -352,6 +353,7 @@ func (h *Handler) ListPaymentLinks(w http.ResponseWriter, r *http.Request) {
 // renderCheckoutSession renders a session as Stripe does: line_items is an
 // includable field, absent unless expanded, and then a list of item objects.
 func (h *Handler) renderCheckoutSession(cs store.CheckoutSession, withLineItems bool) map[string]any {
+	untaxedCheckoutTotals(&cs)
 	m := mapFromJSON(cs)
 	delete(m, "line_items")
 	delete(m, "tax_breakdown")
@@ -359,6 +361,24 @@ func (h *Handler) renderCheckoutSession(cs store.CheckoutSession, withLineItems 
 		m["line_items"] = h.checkoutLineItemList(cs)
 	}
 	return m
+}
+
+// untaxedCheckoutTotals sets the tax and totals Stripe returns on a session
+// without automatic tax, leaving any the session already holds. automatic_tax
+// is required and off (enabled false, the rest null), amount_subtotal is the
+// total before discounts and taxes, which here is amount_total, and
+// total_details holds no discount, shipping or tax.
+func untaxedCheckoutTotals(cs *store.CheckoutSession) {
+	if cs.AutomaticTax == nil {
+		cs.AutomaticTax = &store.CheckoutAutomaticTax{}
+	}
+	if cs.AmountSubtotal == nil {
+		subtotal := cs.AmountTotal
+		cs.AmountSubtotal = &subtotal
+	}
+	if cs.TotalDetails == nil {
+		cs.TotalDetails = &store.CheckoutTotalDetails{}
+	}
 }
 
 // checkoutLineItemList renders a session's line items as a Stripe list of

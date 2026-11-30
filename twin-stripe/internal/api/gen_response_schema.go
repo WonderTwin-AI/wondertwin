@@ -43,8 +43,13 @@ var served = []string{
 // default; request it with the expand request parameter)". The spec does not
 // mark them; these come from the captured API reference pages
 // (docs-2026-09-28-pages, api/customers/object). They are never filled.
+// A checkout session's total_details.breakdown is returned only when
+// expanded: the API reference's session example (api/checkout/sessions/object,
+// read 2026-11-30) has total_details without it, and the live capture
+// tax-2026-11-15 t46 has it because that call expanded it.
 var includable = map[string][]string{
 	"customer": {"cash_balance", "invoice_credit_balance", "sources", "subscriptions", "tax", "tax_ids"},
+	"payment_pages_checkout_session_total_details": {"breakdown"},
 }
 
 const specID = "openapi-latest-2026-08-26.dahlia"
