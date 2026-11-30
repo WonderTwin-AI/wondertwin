@@ -320,7 +320,9 @@ func (m *Middleware) FaultInjection(next http.Handler) http.Handler {
 				if fault.Body != "" {
 					fmt.Fprint(w, fault.Body)
 				} else {
-					fmt.Fprintf(w, `{"error":{"message":"injected fault","type":"api_error","code":%d}}`, fault.StatusCode)
+					// No numeric code: SDKs that type error.code as a
+					// string fail to decode one.
+					fmt.Fprint(w, `{"error":{"message":"injected fault","type":"api_error"}}`)
 				}
 				return
 			}

@@ -214,6 +214,9 @@ func TestFailedDeliveryIsRetriedWithRetryHeaders(t *testing.T) {
 	srv, tc := setupSlack(t)
 	rc := newReceiver(t, 500, 503, 200)
 	ch := seedChannel(tc, "flaky")
+	// Drain seedChannel's channel_created event before a Request URL exists,
+	// or the worker may deliver it there and take one of the scripted codes.
+	call(t, srv, "POST", "/admin/webhooks/flush", "", "", false)
 	configureEvents(t, srv, map[string]any{"request_url": rc.srv.URL, "retry_delays_ms": []int{0, 5, 5}})
 	call(t, srv, "POST", "/api/chat.postMessage", formType, url.Values{"channel": {ch}, "text": {"x"}}.Encode(), true)
 

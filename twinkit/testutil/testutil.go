@@ -202,13 +202,15 @@ func (ac *AdminClient) LoadState(state any) *Response {
 	return ac.Post("/admin/state", state)
 }
 
-// InjectFault calls POST /admin/fault/{endpoint}.
+// InjectFault calls POST /admin/fault/{endpoint}, where endpoint is the
+// full vendor path, for example /v1/customers.
 func (ac *AdminClient) InjectFault(endpoint string, fault any) *Response {
 	ac.t.Helper()
 	return ac.Post("/admin/fault/"+strings.TrimPrefix(endpoint, "/"), fault)
 }
 
-// RemoveFault calls DELETE /admin/fault/{endpoint}.
+// RemoveFault calls DELETE /admin/fault/{endpoint}, where endpoint is the
+// full vendor path.
 func (ac *AdminClient) RemoveFault(endpoint string) *Response {
 	ac.t.Helper()
 	return ac.Delete("/admin/fault/" + strings.TrimPrefix(endpoint, "/"))
