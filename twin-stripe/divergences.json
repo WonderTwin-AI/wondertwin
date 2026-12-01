@@ -5,151 +5,233 @@
     "docs": "docs.stripe.com as served 2026-09-28",
     "sdks": ["stripe-go v86.4.2", "stripe-node v22.6.2", "stripe-python v15.6.1"]
   },
-  "status": "Declared under the operator's standing rules; the version decisions await sign-off.",
+  "status": "Declared under the operator's standing rules. The operator decided on 2026-11-19 to stay on dahlia.",
   "divergences": [
     {
       "route": "any /v1 route, Stripe-Version header",
       "stripe": "Serves every selectable version, 2011-01-01 to 2026-08-26.dahlia, each in its own shape",
       "app_emulator": "Serves the dahlia release only (2026-03-25.dahlia to 2026-08-26.dahlia) in the 2026-08-26.dahlia shape; any other value, including .preview and endive, gets 400 invalid_request_error",
-      "reason": "Monthly versions inside a release name are additive, so one shape serves the whole name faithfully; serving an older release the dahlia shape silently would be harder to diagnose than a 400"
+      "reason": "Monthly versions inside a release name are additive, so one shape serves the whole name faithfully; serving an older release the dahlia shape silently would be harder to diagnose than a 400",
+      "quirk_ids": [
+        "version-001",
+        "version-003",
+        "version-004"
+      ]
     },
     {
       "route": "POST /v1/webhook_endpoints, api_version",
       "stripe": "Accepts any selectable version",
       "app_emulator": "Accepts dahlia versions only; others get 400 parameter_invalid on api_version",
-      "reason": "Events are rendered in the dahlia shape only; a label from another release would misdescribe the payload"
+      "reason": "Events are rendered in the dahlia shape only; a label from another release would misdescribe the payload",
+      "quirk_ids": [
+        "version-002",
+        "lifecycle-001"
+      ]
     },
     {
       "route": "account default API version",
       "stripe": "Set by the account's first request, changed in Workbench",
       "app_emulator": "Configuration: STRIPE_API_VERSION, a dahlia version, default 2026-08-26.dahlia",
-      "reason": "The emulated account exists before any request"
+      "reason": "The emulated account exists before any request",
+      "quirk_ids": [
+        "version-001",
+        "version-005"
+      ]
     },
     {
       "route": "/v2/*",
       "stripe": "The v2 namespace (event destinations, thin events, v2 accounts, meter event streams)",
       "app_emulator": "Not served: 404 Unrecognized request URL",
-      "reason": "Needs a second request encoding, page-token pagination and thin events; out of this target"
+      "reason": "Needs a second request encoding, page-token pagination and thin events; out of this target",
+      "quirk_ids": [
+        "auth-005",
+        "pagination-002"
+      ]
     },
     {
       "route": "any /v1 route, API key",
       "stripe": "Verifies the key exists on an account; an unknown key gets 401 Invalid API Key provided",
       "app_emulator": "Accepts any test-mode secret or restricted key (sk_test_, rk_test_); any other key gets the same 401",
-      "reason": "The app emulator issues no keys"
+      "reason": "The app emulator issues no keys",
+      "quirk_ids": [
+        "auth-003"
+      ]
     },
     {
       "route": "expand",
       "stripe": "Refuses a field outside the resource's expandable fields",
       "app_emulator": "Enforces the documented four-level depth only; any field whose value is a known object ID is expanded, and an unknown field is ignored",
-      "reason": "Field-level expansion rules are not modelled in this build"
+      "reason": "Field-level expansion rules are not modelled in this build",
+      "quirk_ids": [
+        "crud-007"
+      ]
     },
     {
       "route": "Idempotency-Key",
       "stripe": "Saves a result only once the endpoint begins executing; a request that fails parameter validation is not saved",
       "app_emulator": "Saves the first response for a key whatever its status, except a request refused by the parameter checks (unknown parameter, invalid integer, metadata limit), which is not saved",
-      "reason": "Those checks run as middleware ahead of the idempotency cache; other handler-level validation errors are still saved"
+      "reason": "Those checks run as middleware ahead of the idempotency cache; other handler-level validation errors are still saved",
+      "quirk_ids": [
+        "crud-006"
+      ]
     },
     {
       "route": "parameters on the spec-documented routes, unknown or pre-dahlia",
       "stripe": "Refuses a parameter the dahlia spec does not list for the route with parameter_unknown",
       "app_emulator": "Accepts the pre-dahlia parameters in handlerOnlyParams (request_validation.go): checkout amount_total, credit_notes currency (and its preview), promotion_codes coupon, quotes currency, amount_total and amount_subtotal",
-      "reason": "The handlers still read them, and refusing them would break those endpoints; each entry goes when its handler moves to the dahlia shape"
+      "reason": "The handlers still read them, and refusing them would break those endpoints; each entry goes when its handler moves to the dahlia shape",
+      "quirk_ids": []
     },
     {
       "route": "any /v1 route the dahlia spec does not document, and multipart requests",
       "stripe": "Refuses unknown parameters and invalid integers",
       "app_emulator": "Passes parameters through unchecked",
-      "reason": "No spec table covers these routes, and the parameter check reads form-encoded bodies only"
+      "reason": "No spec table covers these routes, and the parameter check reads form-encoded bodies only",
+      "quirk_ids": [
+        "crud-002"
+      ]
     },
     {
       "route": "response objects, properties the handlers do not set",
       "stripe": "Returns every documented property, including non-nullable scalars such as a subscription's currency and start_date and an invoice's attempted",
       "app_emulator": "Fills unset nullable fields with null, string maps with {}, non-nullable arrays with [] and customer invoice_settings, from the pinned latest/openapi.spec3.json schemas; returns [] for a non-nullable array or a list's data even when a handler wrote null; omits the non-nullable scalars and the includable fields the handlers do not set (a customer's, and a Checkout Session's total_details.breakdown); of the hashes named after an object's type values (a payment method's card, sepa_debit and the rest), fills only the one its type names: another type's non-nullable hash is omitted and a nullable one is null; returns a created payment method's billing_details.address as null, where Stripe returns an object of nulls",
-      "reason": "Their values are not modelled, and inventing them would be a guess"
+      "reason": "Their values are not modelled, and inventing them would be a guess",
+      "quirk_ids": [
+        "null-001",
+        "null-002",
+        "crud-007"
+      ]
     },
     {
       "route": "webhook delivery",
       "stripe": "Retries failed deliveries with exponential backoff for up to three days",
       "app_emulator": "Up to three attempts, a few hundred milliseconds apart",
-      "reason": "Local and CI runs need prompt, bounded delivery"
+      "reason": "Local and CI runs need prompt, bounded delivery",
+      "quirk_ids": [
+        "webhook-001"
+      ]
     },
     {
       "route": "POST /v1/files",
       "stripe": "Refuses files over Stripe's per-file size limit",
       "app_emulator": "Does not enforce the per-file limit",
-      "reason": "Unchanged in this build; recorded so the gap is visible"
+      "reason": "Unchanged in this build; recorded so the gap is visible",
+      "quirk_ids": [
+        "crud-008"
+      ]
     },
     {
       "route": "POST /v1/accounts/{account}/external_accounts, external_account as a token",
       "stripe": "Refuses a token it does not know with invalid_request_error resource_missing (\"No such token: '<id>'\") and a reused token with token_already_used; the HTTP status of both, and the param and reuse message, are not documented",
       "app_emulator": "Answers both with 400, param external_account, and the reuse message \"You cannot use a Stripe token more than once: <id>.\"; resolves the six btok_us_verified test tokens to STRIPE TEST BANK, routing 110000000, last4 6789 and never marks them used",
-      "reason": "Unverified until a live test-mode call (quirks error-005, crud-009, crud-010): 400 is Stripe's general invalid_request_error status, and the test tokens' bank details and reuse are inferred, not documented"
+      "reason": "Unverified until a live test-mode call (quirks error-005, crud-009, crud-010): 400 is Stripe's general invalid_request_error status, and the test tokens' bank details and reuse are inferred, not documented",
+      "quirk_ids": [
+        "error-005",
+        "crud-009",
+        "crud-010"
+      ]
     },
     {
       "route": "POST /admin/bank_account_tokens",
       "stripe": "Resolves a bank account token a partner such as Plaid issued, to the bank account the partner verified; a Plaid Sandbox token always resolves to routing 110000000, account 000123456789",
       "app_emulator": "Resolves a btok_ token only once it is registered here, to the bank_name, last4, routing_number, country, currency and account_holder_name given; omitted fields default to STRIPE TEST BANK, last4 6789, routing 110000000, US, usd",
-      "reason": "The app emulator shares no state with the Plaid app emulator, so the demo registers the token Plaid issued; a bank name other than STRIPE TEST BANK is a deliberate difference that makes a demo account recognisable (quirk crud-011)"
+      "reason": "The app emulator shares no state with the Plaid app emulator, so the demo registers the token Plaid issued; a bank name other than STRIPE TEST BANK is a deliberate difference that makes a demo account recognisable (quirk crud-011)",
+      "quirk_ids": [
+        "crud-011"
+      ]
     },
     {
       "route": "POST /v1/accounts, external_account",
       "stripe": "Takes a token or a dictionary; what happens to the account when the token is refused is not documented",
       "app_emulator": "Resolves the external account before creating the account, so a refused token refuses the whole request and leaves no account",
-      "reason": "The conservative reading until a live test-mode call shows whether Stripe creates the account and refuses only the token"
+      "reason": "The conservative reading until a live test-mode call shows whether Stripe creates the account and refuses only the token",
+      "quirk_ids": [
+        "error-005"
+      ]
     },
     {
       "route": "POST /v1/accounts/{account}/external_accounts, no external_account",
       "stripe": "The API reference and the SDK spec mark external_account required; the dahlia spec lists no required parameter",
       "app_emulator": "Refuses a request with neither external_account nor bank_account with 400 invalid_request_error parameter_missing, param external_account, \"Missing required param: external_account.\"",
-      "reason": "Follows the reference and the SDK spec; the error shape is inferred from Stripe's general missing-parameter refusal (quirk crud-012)"
+      "reason": "Follows the reference and the SDK spec; the error shape is inferred from Stripe's general missing-parameter refusal (quirk crud-012)",
+      "quirk_ids": [
+        "crud-012"
+      ]
     },
     {
       "route": "/admin/*",
       "stripe": "No equivalent",
       "app_emulator": "Control plane for tests: health, reset, state, time, faults, and Stripe-specific triggers (fail a payout, fund an account, complete a Checkout Session, advance subscriptions, authenticate a PaymentIntent, create and resolve disputes, register bank account tokens)",
-      "reason": "Lets tests drive outcomes that Stripe produces asynchronously or from the Dashboard"
+      "reason": "Lets tests drive outcomes that Stripe produces asynchronously or from the Dashboard",
+      "quirk_ids": []
     },
     {
       "route": "invoices taxed at default_tax_rates or by Stripe Tax (automatic_tax), including subscription invoices, lines[].taxes[].amount",
       "stripe": "Rounds the tax at each rate once on the sum of the lines, then gives a leftover cent to one line by a rule it does not document; samples disagree on which line",
       "app_emulator": "Rounds each line half up, then moves a leftover cent to the line rounding moved furthest from its exact amount, the first such line on a tie. Totals and total_taxes match Stripe; only which line holds the cent may differ",
-      "reason": "Operator decision 2026-11-16: the rule is not settled (quirk lifecycle-007), so a fixed rule is declared instead of guessed"
+      "reason": "Operator decision 2026-11-16: the rule is not settled (quirk lifecycle-007), so a fixed rule is declared instead of guessed",
+      "quirk_ids": [
+        "lifecycle-005",
+        "lifecycle-006",
+        "lifecycle-007",
+        "lifecycle-009"
+      ]
     },
     {
       "route": "Stripe Tax settings and registrations (tax.settings, tax.registration)",
       "stripe": "Set in the Dashboard or through /v1/tax/settings and /v1/tax/registrations; Stripe's tax engine supplies each registration's rate",
       "app_emulator": "Loaded only from the seed file or POST /admin/state (keys tax_settings and tax_registrations, in Stripe's shapes). Each registration carries one field Stripe does not have, standard_rate (percentage, tax_type, display_name), the rate the app emulator applies. /v1/tax/settings and /v1/tax/registrations are not served. Without settings, automatic tax is off and refused as Stripe refuses it",
-      "reason": "Operator decision 2026-11-15: tax settings live in the seed; the app emulator holds no tax content and never decides a rate"
+      "reason": "Operator decision 2026-11-15: tax settings live in the seed; the app emulator holds no tax content and never decides a rate",
+      "quirk_ids": [
+        "error-006",
+        "crud-015"
+      ]
     },
     {
       "route": "POST /v1/prices/{price}, tax_behavior",
       "stripe": "A price's tax_behavior can be set later only while it is unspecified; once exclusive or inclusive it cannot change",
       "app_emulator": "An update always takes the tax_behavior sent",
-      "reason": "Operator decision 2026-11-16: storing tax_behavior adds no refusal, so no existing call can start failing"
+      "reason": "Operator decision 2026-11-16: storing tax_behavior adds no refusal, so no existing call can start failing",
+      "quirk_ids": []
     },
     {
       "route": "GET /v1/tax_rates/{tax_rate}, rates Stripe Tax creates",
       "stripe": "A country with no registration is taxed zero (not_collecting) at a tax rate seen only as throwaway preview IDs; a registered country's rate is named after the jurisdiction Stripe's engine resolves",
       "app_emulator": "The not_collecting rate is one zero-percent rate per country, display_name Tax, otherwise shaped like the registered rate. jurisdiction is the country's English name for 40 common countries and the country code elsewhere",
-      "reason": "Operator decision 2026-11-15: the app emulator holds no tax content; these fields were not captured"
+      "reason": "Operator decision 2026-11-15: the app emulator holds no tax content; these fields were not captured",
+      "quirk_ids": [
+        "crud-014",
+        "crud-015"
+      ]
     },
     {
       "route": "POST /v1/quotes and POST /v1/payment_links, automatic_tax",
       "stripe": "Refuses automatic_tax when Stripe Tax is not set up, and taxes the quote or payment link when it is",
       "app_emulator": "Ignores automatic_tax: no refusal when tax is off, no tax when it is on",
-      "reason": "Operator decision 2026-11-15: quotes and payment links stay out of the Stripe Tax scope (quirk crud-018)"
+      "reason": "Operator decision 2026-11-15: quotes and payment links stay out of the Stripe Tax scope (quirk crud-018)",
+      "quirk_ids": [
+        "crud-018",
+        "error-006"
+      ]
     },
     {
       "route": "POST /v1/subscriptions/{subscription}, item changes with proration",
       "stripe": "create_prorations adds pending proration items to the next invoice and always_invoice invoices them at once; each item gets its own credit and charge line, taxed at its price's tax_behavior",
       "app_emulator": "Both create_prorations and always_invoice invoice the proration at once, paid. The subscription's items are combined into one credit line and one charge line, each taxed at the first item's tax_behavior",
-      "reason": "Proration predates Stripe Tax here; stripe-bp2-s05 taxes these lines and keeps their shape, which matches Stripe for single-item subscriptions"
+      "reason": "Proration predates Stripe Tax here; stripe-bp2-s05 taxes these lines and keeps their shape, which matches Stripe for single-item subscriptions",
+      "quirk_ids": [
+        "lifecycle-008"
+      ]
     },
     {
       "route": "POST /v1/checkout/sessions, automatic_tax with no customer location",
       "stripe": "Checkout collects the address on its hosted page and calculates tax once it has it",
       "app_emulator": "There is no hosted page, so the session is created with automatic_tax.status requires_location_inputs, no tax, and an untaxed amount_total. Completing it through POST /admin/checkout/sessions/{id}/complete stays untaxed: payment mode charges the untaxed amount_total, and subscription mode creates a subscription with automatic_tax enabled whose first invoice is paid untaxed with automatic_tax.status requires_location_inputs",
-      "reason": "Checkout's hosted page is out of scope for the app emulator, and Stripe's answer for this case was not captured; tax handling is critical, so the difference is declared rather than left implicit"
+      "reason": "Checkout's hosted page is out of scope for the app emulator, and Stripe's answer for this case was not captured; tax handling is critical, so the difference is declared rather than left implicit",
+      "quirk_ids": [
+        "crud-016",
+        "lifecycle-004"
+      ]
     }
   ]
 }
