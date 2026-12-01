@@ -277,9 +277,10 @@ type CardDetails struct {
 
 // BillingDetails holds customer billing information.
 type BillingDetails struct {
-	Name  string `json:"name,omitempty"`
-	Email string `json:"email,omitempty"`
-	Phone string `json:"phone,omitempty"`
+	Address *Address `json:"address,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Email   string   `json:"email,omitempty"`
+	Phone   string   `json:"phone,omitempty"`
 }
 
 // Charge represents a Stripe charge.
@@ -715,15 +716,29 @@ type Mandate struct {
 }
 
 // ConfirmationToken represents a Stripe confirmation token.
+// Confirmation tokens come only from seed or loaded state. Unset nullable
+// fields are filled with null on the way out.
 type ConfirmationToken struct {
-	ID            string `json:"id"`
-	Object        string `json:"object"`
-	PaymentIntent string `json:"payment_intent,omitempty"`
-	SetupIntent   string `json:"setup_intent,omitempty"`
-	PaymentMethod string `json:"payment_method_preview,omitempty"`
-	ExpiresAt     int64  `json:"expires_at"`
-	Livemode      bool   `json:"livemode"`
-	Created       int64  `json:"created"`
+	ID                   string                                 `json:"id"`
+	Object               string                                 `json:"object"`
+	PaymentIntent        string                                 `json:"payment_intent,omitempty"`
+	SetupIntent          string                                 `json:"setup_intent,omitempty"`
+	PaymentMethodPreview *ConfirmationTokenPaymentMethodPreview `json:"payment_method_preview,omitempty"`
+	UseStripeSDK         *bool                                  `json:"use_stripe_sdk,omitempty"` // Stripe defaults it to true
+	ExpiresAt            int64                                  `json:"expires_at,omitempty"`
+	Livemode             bool                                   `json:"livemode"`
+	Created              int64                                  `json:"created"`
+}
+
+// ConfirmationTokenPaymentMethodPreview is the payment method a confirmation
+// token would create, in Stripe's payment_method_preview shape. Like
+// PaymentMethod, it models the card type only.
+type ConfirmationTokenPaymentMethodPreview struct {
+	Type           string          `json:"type"`
+	AllowRedisplay string          `json:"allow_redisplay,omitempty"` // Stripe defaults it to unspecified
+	BillingDetails *BillingDetails `json:"billing_details,omitempty"`
+	Card           *CardDetails    `json:"card,omitempty"`
+	Customer       string          `json:"customer,omitempty"`
 }
 
 // CreditNote represents a Stripe credit note.

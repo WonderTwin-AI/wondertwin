@@ -429,6 +429,11 @@ func (s *MemoryStore) LoadState(data []byte) error {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return err
 	}
+	for id, ct := range snap.ConfirmationTokens {
+		if p := ct.PaymentMethodPreview; p != nil && p.Type == "" {
+			return fmt.Errorf("confirmation token %s: payment_method_preview.type is required", id)
+		}
+	}
 
 	s.Accounts.LoadSnapshot(snap.Accounts)
 	s.ExternalAccts.LoadSnapshot(snap.ExternalAccts)

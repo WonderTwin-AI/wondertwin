@@ -240,5 +240,15 @@ func (h *Handler) GetConfirmationToken(w http.ResponseWriter, r *http.Request) {
 			"No such confirmation token: '"+id+"'")
 		return
 	}
+	// Defaults Stripe applies when the seed leaves them out.
+	if ct.UseStripeSDK == nil {
+		yes := true
+		ct.UseStripeSDK = &yes
+	}
+	if p := ct.PaymentMethodPreview; p != nil && p.AllowRedisplay == "" {
+		preview := *p
+		preview.AllowRedisplay = "unspecified"
+		ct.PaymentMethodPreview = &preview
+	}
 	twincore.JSON(w, http.StatusOK, ct)
 }
