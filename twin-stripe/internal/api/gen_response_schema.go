@@ -30,7 +30,7 @@ import (
 // its object value here and regenerates.
 var served = []string{
 	"account", "account_link", "balance", "balance_transaction", "bank_account",
-	"billing_portal.session", "charge", "checkout.session", "coupon", "credit_note",
+	"billing_portal.session", "charge", "checkout.session", "confirmation_token", "coupon", "credit_note",
 	"customer", "discount", "dispute", "event", "fee_refund", "file", "file_link",
 	"invoice", "invoiceitem", "item", "line_item", "payment_intent", "payment_link",
 	"payment_method", "payout", "person", "price", "product", "promotion_code",
