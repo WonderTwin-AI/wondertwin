@@ -29,7 +29,7 @@ func v1Headers(mut func(http.Header)) http.Header {
 const v1Event = `{"event":"pv","uuid":"` + v1UUID + `","distinct_id":"u1","timestamp":"` + v1Time + `","options":{},"properties":{"a":1}}`
 
 // TestParseCaptureV1 holds the capture v1 request parser against the
-// vendor's answers observed on 2026-11-20 (ph-br-001, ph-br-002, ph-ref-013):
+// vendor's answers observed on 2026-11-16 (ph-br-001, ph-br-002, ph-ref-013):
 // the status, error code and description of every request-level rejection,
 // and the record a valid request yields.
 func TestParseCaptureV1(t *testing.T) {

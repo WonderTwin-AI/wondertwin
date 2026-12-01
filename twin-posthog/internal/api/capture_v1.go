@@ -19,7 +19,7 @@ import (
 // returns the record or the vendor's error, and CaptureV1 serves the route.
 // The vendor has no docs page for v1 (ph-br-013, 404 on 2026-11-16), so the
 // wire format is the pinned capture service source plus the answers observed
-// on 2026-11-20 (ph-br-001, ph-br-002, ph-ref-013).
+// on 2026-11-16 (ph-br-001, ph-br-002, ph-ref-013).
 // Wording not marked observed is INFERENCE from the source.
 
 // captureV1ErrorURI is the error_uri every v1 error carries (observed).
