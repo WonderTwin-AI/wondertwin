@@ -17,6 +17,7 @@ const (
 	fillEmptyMap           // a string map such as metadata: returned as {}
 	fillEmptyArray         // a non-nullable array: returned as [], also when the handler wrote null
 	fillEmptyObject        // an embedded sub-object whose every field fills
+	fillOwnType            // a type hash: filled only when it names the object's type
 )
 
 // responseProp is one property of a response schema.
@@ -99,6 +100,10 @@ func fillObject(m map[string]any, schema string) {
 			m[p.name] = []any{}
 		case fillEmptyObject:
 			m[p.name] = map[string]any{}
+		case fillOwnType:
+			if m["type"] == p.name {
+				m[p.name] = map[string]any{}
+			}
 		}
 	}
 	for k, child := range m {

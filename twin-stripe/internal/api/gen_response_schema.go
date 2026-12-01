@@ -125,6 +125,7 @@ const (
 	fillEmptyMap
 	fillEmptyArray
 	fillEmptyObject
+	fillOwnType
 )
 
 type prop struct {
@@ -146,7 +147,7 @@ func fillable(name string) bool {
 	memo[name] = &f // breaks cycles
 	ok := len(schemas[name].Properties) > 0
 	for _, p := range props(name) {
-		if p.fill == fillNone {
+		if p.fill == fillNone || p.fill == fillOwnType {
 			ok = false
 		}
 	}
@@ -163,8 +164,10 @@ func props(name string) []prop {
 	// A schema with a type enum, such as a payment method, carries a hash
 	// named after each type. Stripe returns only the hash for the object's
 	// own type, so a card payment method has card and no sepa_debit; a
-	// nullable hash is returned as null instead. The non-nullable hashes are
-	// never filled, and one the handler writes is still completed.
+	// nullable hash is returned as null instead. A non-nullable hash whose
+	// sub-object is fillable is marked fillOwnType: it is filled only when it
+	// names the object's own type. The others are never filled, and one the
+	// handler writes is still completed.
 	typeHash := map[string]bool{}
 	if t := s.Properties["type"]; t != nil {
 		for _, v := range t.Enum {
@@ -187,7 +190,9 @@ func props(name string) []prop {
 		case p.Nullable:
 			pr.fill = fillNull
 		case typeHash[k]:
-			// never filled
+			if pr.nested != "" && p.Type != "array" && fillable(pr.nested) {
+				pr.fill = fillOwnType
+			}
 		case isStringMap(p):
 			pr.fill = fillEmptyMap
 		case p.Type == "array":
@@ -269,7 +274,7 @@ func main() {
 	}
 	b.WriteString("}\n\n")
 	b.WriteString("// responseSchemas lists, per schema, the properties Stripe returns and how\n// an unset one is filled.\nvar responseSchemas = map[string][]responseProp{\n")
-	names := map[int]string{fillNone: "fillNone", fillNull: "fillNull", fillEmptyMap: "fillEmptyMap", fillEmptyArray: "fillEmptyArray", fillEmptyObject: "fillEmptyObject"}
+	names := map[int]string{fillNone: "fillNone", fillNull: "fillNull", fillEmptyMap: "fillEmptyMap", fillEmptyArray: "fillEmptyArray", fillEmptyObject: "fillEmptyObject", fillOwnType: "fillOwnType"}
 	for _, n := range sortedKeys(want) {
 		fmt.Fprintf(&b, "%q: {\n", n)
 		for _, p := range props(n) {
