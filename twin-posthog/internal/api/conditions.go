@@ -1,0 +1,223 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
+)
+
+// Reason codes the vendor answers for a flag's condition result (ph-br-010,
+// observed 2026-11-16): condition_match "Matched condition set N" and
+// no_condition_match "No matching condition set".
+const (
+	reasonConditionMatch   = "condition_match"
+	reasonNoConditionMatch = "no_condition_match"
+)
+
+// flagReason is the per-flag reason {code, condition_index, description}
+// evaluation answers. ConditionIndex is the zero-based index of the matching
+// condition set; it is nil when no set matched (INFERENCE: the vendor's value
+// for a miss was not recorded).
+type flagReason struct {
+	Code           string `json:"code"`
+	ConditionIndex *int   `json:"condition_index"`
+	Description    string `json:"description"`
+}
+
+// conditionOutcome is the result of testing a flag's condition sets for one
+// user.
+type conditionOutcome struct {
+	Matched bool
+	// Group is the matching condition set, so the caller can read a variant
+	// override from it. It is the zero value when nothing matched.
+	Group  store.FlagConditionGroup
+	Reason flagReason
+}
+
+// decodeFilters turns the filters a flag stores as sent into the typed view
+// evaluation reads. A value of an unexpected type reads as absent, so a
+// malformed filters object evaluates as a flag with no conditions rather than
+// failing.
+func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
+	var out store.FeatureFlagFilters
+	if len(raw) == 0 {
+		return out
+	}
+	// Payloads can be sent as objects or strings; evaluation of conditions
+	// does not read them, so drop the key before the typed decode.
+	trimmed := make(map[string]any, len(raw))
+	for k, v := range raw {
+		if k != "payloads" {
+			trimmed[k] = v
+		}
+	}
+	b, err := json.Marshal(trimmed)
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+// evaluateConditions tests a flag's condition sets in order for a bucketing id
+// and the user's person properties. A set matches when every property in it
+// matches and the bucketing id falls inside the set's rollout percentage; the
+// first matching set wins (ph-br-006, ph-br-010). A flag with no sets matches
+// no one.
+//
+// Not modelled, and treated as not matching with the no-match reason
+// (recorded as divergences at closure): cohort and flag-dependency
+// properties, whose vendor behaviour was not observed, and group-aggregated
+// sets.
+func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
+	for i, g := range filters.Groups {
+		if g.AggregationGroupTypeIndex != nil {
+			continue
+		}
+		if !matchAllProperties(g.Properties, person) {
+			continue
+		}
+		if !inRollout(flagKey, bucketingID, g.RolloutPercentage) {
+			continue
+		}
+		idx := i
+		return conditionOutcome{
+			Matched: true,
+			Group:   g,
+			Reason: flagReason{
+				Code:           reasonConditionMatch,
+				ConditionIndex: &idx,
+				Description:    fmt.Sprintf("Matched condition set %d", i+1),
+			},
+		}
+	}
+	return conditionOutcome{Reason: flagReason{
+		Code:        reasonNoConditionMatch,
+		Description: "No matching condition set",
+	}}
+}
+
+// matchAllProperties is true when every property filter matches; an empty list
+// matches everyone.
+func matchAllProperties(props []map[string]any, person map[string]any) bool {
+	for _, p := range props {
+		if !matchProperty(p, person) {
+			return false
+		}
+	}
+	return true
+}
+
+// matchProperty tests one property filter {key, value, operator, type}
+// against a user's properties. The operators are the ones the pinned
+// posthog-go v1.12.5 source implements (featureflags.go matchProperty): exact,
+// is_not, is_set, is_not_set, icontains, not_icontains, regex, not_regex, gt,
+// gte, lt and lte. A cohort or flag property, an unknown operator, a missing
+// key (except for is_not_set) and an invalid regular expression do not match.
+//
+// INFERENCE, not observed on the vendor service: exact and is_not compare
+// values as the SDK does (case-sensitive, a list value matches any member);
+// the ordered operators accept numbers and numeric strings; is_not_set
+// matches an absent key. The date and semver operators are not modelled.
+func matchProperty(prop map[string]any, person map[string]any) bool {
+	if t, _ := prop["type"].(string); t == "cohort" || t == "flag" {
+		return false
+	}
+	key, _ := prop["key"].(string)
+	operator, _ := prop["operator"].(string)
+	if operator == "" {
+		operator = "exact"
+	}
+	actual, present := person[key]
+	if operator == "is_not_set" {
+		return !present || actual == nil
+	}
+	if !present {
+		return false
+	}
+	want := prop["value"]
+	switch operator {
+	case "exact":
+		return equalOrIn(want, actual)
+	case "is_not":
+		return !equalOrIn(want, actual)
+	case "is_set":
+		return true
+	case "icontains":
+		return strings.Contains(strings.ToLower(propString(actual)), strings.ToLower(propString(want)))
+	case "not_icontains":
+		return !strings.Contains(strings.ToLower(propString(actual)), strings.ToLower(propString(want)))
+	case "regex":
+		re, err := regexp.Compile(propString(want))
+		return err == nil && re.MatchString(propString(actual))
+	case "not_regex":
+		re, err := regexp.Compile(propString(want))
+		return err == nil && !re.MatchString(propString(actual))
+	case "gt", "gte", "lt", "lte":
+		a, aok := propNumber(actual)
+		w, wok := propNumber(want)
+		if !aok || !wok {
+			return false
+		}
+		switch operator {
+		case "gt":
+			return a > w
+		case "gte":
+			return a >= w
+		case "lt":
+			return a < w
+		default:
+			return a <= w
+		}
+	}
+	return false
+}
+
+// equalOrIn is the SDK's exact comparison: a list value matches when any
+// member equals the user's value, otherwise the two values must be equal.
+func equalOrIn(want, actual any) bool {
+	if list, ok := want.([]any); ok {
+		for _, w := range list {
+			if w == actual {
+				return true
+			}
+		}
+		return false
+	}
+	return want == actual
+}
+
+// propString renders a property value as the SDK does for string operators.
+func propString(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		if t == float64(int64(t)) {
+			return strconv.FormatInt(int64(t), 10)
+		}
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(t)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// propNumber reads a number from a JSON number or a numeric string.
+func propNumber(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case int:
+		return float64(t), true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+		return f, err == nil
+	}
+	return 0, false
+}
