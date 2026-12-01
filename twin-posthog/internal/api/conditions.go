@@ -73,7 +73,7 @@ func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
 // Not modelled, and treated as not matching with the no-match reason
 // (recorded as divergences at closure): cohort and flag-dependency
 // properties, whose vendor behaviour was not observed, and group-aggregated
-// sets.
+// flags or sets (aggregation_group_type_index on the filters or on a set).
 func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
 	for i, g := range filters.Groups {
 		if filters.AggregationGroupTypeIndex != nil || g.AggregationGroupTypeIndex != nil {
