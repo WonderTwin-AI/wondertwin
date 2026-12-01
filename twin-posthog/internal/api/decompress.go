@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -110,4 +112,40 @@ func readCaptureBody(r *http.Request) ([]byte, string, error) {
 
 func looksLikeGzip(b []byte) bool {
 	return len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b
+}
+
+// readCaptureV1Body reads a capture v1 body. The v1 SDKs can send
+// Content-Encoding: deflate, which the shared reader does not handle, so
+// deflate is decoded here and everything else goes through readCaptureBody.
+// Both zlib-wrapped (RFC 1950, what HTTP means by deflate) and raw (RFC 1951)
+// streams are accepted, because senders emit both. INFERENCE: the vendor's
+// behaviour for deflate was not observed. zstd and br are not decoded and
+// fall through to a parse error (a stated divergence).
+func readCaptureV1Body(r *http.Request) ([]byte, error) {
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "deflate") {
+		body, _, err := readCaptureBody(r)
+		return body, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxIngestWireBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read body: %w", err)
+	}
+	if len(raw) > maxIngestWireBytes {
+		return nil, errIngestBodyTooLarge
+	}
+	var src io.Reader
+	if zr, zerr := zlib.NewReader(bytes.NewReader(raw)); zerr == nil {
+		defer zr.Close()
+		src = zr
+	} else {
+		src = flate.NewReader(bytes.NewReader(raw))
+	}
+	out, err := io.ReadAll(io.LimitReader(src, maxIngestDecodedBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("deflate read: %w", err)
+	}
+	if len(out) > maxIngestDecodedBytes {
+		return nil, errIngestBodyTooLarge
+	}
+	return out, nil
 }

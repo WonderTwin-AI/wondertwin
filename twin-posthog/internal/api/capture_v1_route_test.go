@@ -59,7 +59,7 @@ func storedEventCount(t *testing.T, base string) int {
 }
 
 // TestCaptureV1 holds the capture v1 route (D5) against the vendor's answers
-// observed on 2026-11-16 and 2026-11-17 (ph-br-001, ph-br-002, ph-br-003):
+// observed on 2026-11-16 (ph-br-001, ph-br-002, ph-br-003):
 // 200 with one {result: ok} per event keyed by uuid, the events stored and
 // readable through /admin, a rejected request storing nothing, and an
 // all-zeros uuid accepted.
