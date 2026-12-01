@@ -22,7 +22,7 @@ const variantSalt = "variant"
 // (ph-br-006); the vectors in bucketing_test.go come from the pinned SDK
 // source.
 func flagHash(key, bucketingID, salt string) float64 {
-	digest := sha1.Sum([]byte(key + "." + bucketingID + salt)) //nolint:gosec // see the import
+	digest := sha1.Sum([]byte(key + "." + bucketingID + salt)) //nolint:gosec // nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-sha1 -- vendor bucketing hash, not a security use
 	return float64(binary.BigEndian.Uint64(digest[:8])>>4) / longScale
 }
 
