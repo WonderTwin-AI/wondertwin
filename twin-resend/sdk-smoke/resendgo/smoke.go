@@ -1,11 +1,12 @@
-//go:build sdksmoke
+//go:build ignore
 
 // Command smoke runs the Resend app emulator's email flows through the
 // official resend-go SDK (v4.7.0, pinned by resend-go.mod) against a running
 // binary. It is test-only and sits outside the repository's Go module: run.sh
-// copies it next to resend-go.mod and resend-go.sum and runs it.
+// copies it next to resend-go.mod and resend-go.sum and runs it. The ignore build tag
+// keeps go mod tidy from adding the SDK to the repository module.
 //
-//	RESEND_EMULATOR_URL=http://localhost:4113 go run -tags sdksmoke .
+//	RESEND_EMULATOR_URL=http://localhost:4113 go run smoke.go
 //
 // Prints one JSON line per case ({"sdk","case","pass","detail"}) with the same
 // case names as python/smoke.py and node/smoke.mjs. resend-go types to as a
