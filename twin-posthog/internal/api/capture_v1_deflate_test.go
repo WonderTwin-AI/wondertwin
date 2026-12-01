@@ -56,7 +56,7 @@ func TestCaptureV1Deflate(t *testing.T) {
 		{"encoding name is case-insensitive", zlibBytes(t, valid), "Deflate", http.StatusOK, 1},
 		{"corrupt deflate", "not deflate bytes", "deflate", http.StatusBadRequest, 0},
 		{"empty deflate body", "", "deflate", http.StatusBadRequest, 0},
-		{"deflate of a non-batch body", zlibBytes(t, `{"created_at":"` + routeTime + `"}`), "deflate", http.StatusBadRequest, 0},
+		{"deflate of a non-batch body", zlibBytes(t, `{"created_at":"`+routeTime+`"}`), "deflate", http.StatusBadRequest, 0},
 		{"zstd is not decoded", "\x28\xb5\x2f\xfd", "zstd", http.StatusBadRequest, 0},
 		{"br is not decoded", "\x0b\x02\x80", "br", http.StatusBadRequest, 0},
 		{"no encoding stays plain JSON", valid, "", http.StatusOK, 1},
