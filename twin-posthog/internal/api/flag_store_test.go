@@ -15,19 +15,20 @@ func pct(v float64) *float64 { return &v }
 // export, a soft-deleted flag is kept, survey-targeting flags are stored but
 // hidden from the list (ph-br-007), and the flag store joins reset and state.
 func TestFlagStore(t *testing.T) {
-	filters := &store.FeatureFlagFilters{
-		Groups: []store.FlagConditionGroup{{
-			Properties:        []map[string]any{{"key": "email", "operator": "icontains", "value": "@acme.com", "type": "person"}},
-			RolloutPercentage: pct(50),
-		}, {
-			Properties:        []map[string]any{},
-			RolloutPercentage: pct(100),
-			Variant:           "b",
+	filters := map[string]any{
+		"groups": []any{
+			map[string]any{
+				"properties":         []any{map[string]any{"key": "email", "operator": "icontains", "value": "@acme.com", "type": "person"}},
+				"rollout_percentage": 50.0,
+			},
+			map[string]any{"properties": []any{}, "rollout_percentage": 100.0, "variant": "b"},
+		},
+		"multivariate": map[string]any{"variants": []any{
+			map[string]any{"key": "a", "rollout_percentage": 70.0},
+			map[string]any{"key": "b", "name": "Beta", "rollout_percentage": 30.0},
 		}},
-		Multivariate: &store.FlagMultivariate{Variants: []store.FlagVariant{
-			{Key: "a", RolloutPercentage: 70}, {Key: "b", Name: "Beta", RolloutPercentage: 30},
-		}},
-		Payloads: map[string]string{"b": `{"theme":"dark"}`},
+		"payloads":     map[string]any{"b": `{"theme":"dark"}`},
+		"super_groups": []any{},
 	}
 
 	t.Run("create assigns increasing ids, version 1 and clock times", func(t *testing.T) {
@@ -81,6 +82,26 @@ func TestFlagStore(t *testing.T) {
 		have, _ := json.Marshal(got.Filters)
 		if string(want) != string(have) {
 			t.Errorf("filters changed:\n got %s\nwant %s", have, want)
+		}
+	})
+
+	t.Run("typed filters decode the stored object for evaluation", func(t *testing.T) {
+		typed, err := store.FeatureFlag{Key: "rich", Filters: filters}.TypedFilters()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(typed.Groups) != 2 || *typed.Groups[0].RolloutPercentage != *pct(50) || typed.Groups[1].Variant != "b" {
+			t.Errorf("groups = %+v", typed.Groups)
+		}
+		if typed.Multivariate == nil || len(typed.Multivariate.Variants) != 2 || typed.Payloads["b"] != `{"theme":"dark"}` {
+			t.Errorf("multivariate or payloads lost: %+v", typed)
+		}
+		obj, err := store.FeatureFlag{Filters: map[string]any{"payloads": map[string]any{"true": map[string]any{"a": 1.0}}}}.TypedFilters()
+		if err != nil || obj.Payloads["true"].(map[string]any)["a"] != 1.0 {
+			t.Errorf("object payload = %+v, %v", obj, err)
+		}
+		if none, err := (store.FeatureFlag{}).TypedFilters(); none != nil || err != nil {
+			t.Errorf("no filters = %+v, %v", none, err)
 		}
 	})
 

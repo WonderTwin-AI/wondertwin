@@ -90,12 +90,12 @@ func flagCreator() map[string]any {
 // id in the path is accepted and ignored: the emulator holds one project.
 func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Key      *string                   `json:"key"`
-		Name     string                    `json:"name"`
-		Active   *bool                     `json:"active"`
-		Archived bool                      `json:"archived"`
-		Tags     []string                  `json:"tags"`
-		Filters  *store.FeatureFlagFilters `json:"filters"`
+		Key      *string        `json:"key"`
+		Name     string         `json:"name"`
+		Active   *bool          `json:"active"`
+		Archived bool           `json:"archived"`
+		Tags     []string       `json:"tags"`
+		Filters  map[string]any `json:"filters"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		// INFERENCE: the vendor's answer to a body that is not a JSON object
@@ -126,7 +126,7 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	if filters == nil {
 		// INFERENCE: a flag created without filters targets everyone; a nil
 		// rollout percentage means 100%, as in the vendor's evaluation.
-		filters = &store.FeatureFlagFilters{Groups: []store.FlagConditionGroup{{Properties: []map[string]any{}}}}
+		filters = map[string]any{"groups": []any{map[string]any{"properties": []any{}}}}
 	}
 	if req.Tags == nil {
 		req.Tags = []string{}
@@ -169,7 +169,7 @@ func flagStatus(flag store.FeatureFlag) string {
 func flagRecord(flag store.FeatureFlag) map[string]any {
 	filters := flag.Filters
 	if filters == nil {
-		filters = &store.FeatureFlagFilters{}
+		filters = map[string]any{}
 	}
 	tags := flag.Tags
 	if tags == nil {

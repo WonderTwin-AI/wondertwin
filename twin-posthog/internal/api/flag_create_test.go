@@ -77,6 +77,40 @@ func TestFlagCreate(t *testing.T) {
 		}
 	})
 
+	t.Run("filter keys the emulator does not model are kept", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		body := `{"key":"held","filters":{"groups":[],"super_groups":[{"properties":[],"rollout_percentage":10}],"holdout_groups":[{"properties":[],"rollout_percentage":5,"variant":"holdout-1"}]}}`
+		resp, m := postFlag(t, srv.URL, body)
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("status %d, want 201", resp.StatusCode)
+		}
+		f := m["filters"].(map[string]any)
+		if sg, _ := f["super_groups"].([]any); len(sg) != 1 {
+			t.Errorf("super_groups not kept: %v", f["super_groups"])
+		}
+		hg, _ := f["holdout_groups"].([]any)
+		if len(hg) != 1 || hg[0].(map[string]any)["variant"] != "holdout-1" {
+			t.Errorf("holdout_groups not kept: %v", f["holdout_groups"])
+		}
+	})
+
+	// INFERENCE: the vendor was not observed with a payload sent as a JSON
+	// object; the emulator keeps it as sent rather than refusing it.
+	t.Run("payloads sent as objects or strings are kept", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		resp, m := postFlag(t, srv.URL, `{"key":"pay","filters":{"payloads":{"true":{"a":1},"false":"{\"b\":2}"}}}`)
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("status %d, want 201", resp.StatusCode)
+		}
+		p := m["filters"].(map[string]any)["payloads"].(map[string]any)
+		if obj, _ := p["true"].(map[string]any); obj == nil || obj["a"] != float64(1) {
+			t.Errorf("object payload not kept: %v", p["true"])
+		}
+		if p["false"] != `{"b":2}` {
+			t.Errorf("string payload not kept: %v", p["false"])
+		}
+	})
+
 	t.Run("a flag created without filters targets everyone", func(t *testing.T) {
 		srv, _ := setupPostHog(t)
 		_, m := postFlag(t, srv.URL, `{"key":"plain"}`)
