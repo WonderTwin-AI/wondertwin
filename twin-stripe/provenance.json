@@ -41,5 +41,16 @@
       "use case stripe-event-destinations-thin-events: receive thin events through a v2 event destination (deferred)",
       "Stripe API releases other than dahlia, .preview versions, and the /v2 namespace"
     ]
+  },
+  "references": {
+    "manifest_path": "wondertwin-docs/research/twins/stripe/references/manifest.json",
+    "manifest_sha256": "7f13da764d1e0e95029865027196f2f2f1a2696d672f27a155f30ef9fc2d0106",
+    "primary": "openapi-latest-2026-08-26.dahlia",
+    "supporting": [
+      "sdk-go-v86.4.2",
+      "sdk-node-v22.6.2",
+      "sdk-python-v15.6.1",
+      "docs-2026-09-28-pages"
+    ]
   }
 }
