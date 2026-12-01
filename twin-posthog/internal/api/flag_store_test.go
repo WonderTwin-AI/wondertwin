@@ -8,26 +8,25 @@ import (
 	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
 )
 
-func pct(v float64) *float64 { return &v }
-
 // TestFlagStore holds the flag record store (D9, store half) at the level the
 // handlers will use it: ids rise from 1, filters round-trip through the state
 // export, a soft-deleted flag is kept, survey-targeting flags are stored but
 // hidden from the list (ph-br-007), and the flag store joins reset and state.
 func TestFlagStore(t *testing.T) {
-	filters := &store.FeatureFlagFilters{
-		Groups: []store.FlagConditionGroup{{
-			Properties:        []map[string]any{{"key": "email", "operator": "icontains", "value": "@acme.com", "type": "person"}},
-			RolloutPercentage: pct(50),
-		}, {
-			Properties:        []map[string]any{},
-			RolloutPercentage: pct(100),
-			Variant:           "b",
+	filters := map[string]any{
+		"groups": []any{
+			map[string]any{
+				"properties":         []any{map[string]any{"key": "email", "operator": "icontains", "value": "@acme.com", "type": "person"}},
+				"rollout_percentage": 50.0,
+			},
+			map[string]any{"properties": []any{}, "rollout_percentage": 100.0, "variant": "b"},
+		},
+		"multivariate": map[string]any{"variants": []any{
+			map[string]any{"key": "a", "rollout_percentage": 70.0},
+			map[string]any{"key": "b", "name": "Beta", "rollout_percentage": 30.0},
 		}},
-		Multivariate: &store.FlagMultivariate{Variants: []store.FlagVariant{
-			{Key: "a", RolloutPercentage: 70}, {Key: "b", Name: "Beta", RolloutPercentage: 30},
-		}},
-		Payloads: map[string]string{"b": `{"theme":"dark"}`},
+		"payloads":     map[string]any{"b": `{"theme":"dark"}`},
+		"super_groups": []any{},
 	}
 
 	t.Run("create assigns increasing ids, version 1 and clock times", func(t *testing.T) {

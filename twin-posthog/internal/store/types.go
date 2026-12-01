@@ -20,31 +20,33 @@ type StoredEvent struct {
 // management record (record-type-catalog.json, FeatureFlag): a numeric ID,
 // Version, Filters, soft-delete and archive flags, and audit fields. They are
 // omitted from JSON when empty, so a flag seeded in the legacy shape reads
-// back as before. Until the evaluation slices read Filters, Enabled, Variant
-// and Payload still decide an evaluation.
+// back as before. Filters is the JSON object exactly as the client sent it, so
+// keys the emulator does not model (super_groups, holdout_groups) and payloads
+// sent as objects or strings read back unchanged. Until the evaluation slices
+// read Filters, Enabled, Variant and Payload still decide an evaluation.
 type FeatureFlag struct {
 	Key     string `json:"key"`
 	Enabled bool   `json:"enabled"`
 	Variant string `json:"variant,omitempty"` // optional multivariate variant
 	Payload string `json:"payload,omitempty"` // optional JSON payload
 
-	ID        int                 `json:"id,omitempty"`
-	Name      string              `json:"name,omitempty"`
-	Filters   *FeatureFlagFilters `json:"filters,omitempty"`
-	Deleted   bool                `json:"deleted,omitempty"`
-	Archived  bool                `json:"archived,omitempty"`
-	Version   int                 `json:"version,omitempty"`
-	Tags      []string            `json:"tags,omitempty"`
-	CreatedBy map[string]any      `json:"created_by,omitempty"`
-	CreatedAt string              `json:"created_at,omitempty"`
-	UpdatedAt string              `json:"updated_at,omitempty"`
+	ID        int            `json:"id,omitempty"`
+	Name      string         `json:"name,omitempty"`
+	Filters   map[string]any `json:"filters,omitempty"`
+	Deleted   bool           `json:"deleted,omitempty"`
+	Archived  bool           `json:"archived,omitempty"`
+	Version   int            `json:"version,omitempty"`
+	Tags      []string       `json:"tags,omitempty"`
+	CreatedBy map[string]any `json:"created_by,omitempty"`
+	CreatedAt string         `json:"created_at,omitempty"`
+	UpdatedAt string         `json:"updated_at,omitempty"`
 }
 
 // FeatureFlagFilters is a flag's targeting: condition groups with rollout
 // percentages and properties, multivariate variants and payloads
-// (record-type-catalog.json, FeatureFlagFilters; ph-br-006). Properties stay
-// generic maps so every operator and property type the vendor sends
-// round-trips unchanged.
+// (record-type-catalog.json, FeatureFlagFilters; ph-br-006). It is the typed
+// view an evaluation slice decodes FeatureFlag.Filters into; storage and
+// responses use FeatureFlag.Filters as sent, not this struct.
 type FeatureFlagFilters struct {
 	Groups                    []FlagConditionGroup `json:"groups,omitempty"`
 	Multivariate              *FlagMultivariate    `json:"multivariate,omitempty"`

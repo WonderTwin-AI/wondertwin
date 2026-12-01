@@ -48,35 +48,175 @@ func (h *Handler) GetFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// CreateFeatureFlag handles POST /api/projects/{project_id}/feature_flags/
+// maxFlagKeyLength is the key length the vendor's schema allows
+// (record-type-catalog.json, FeatureFlag.key).
+const maxFlagKeyLength = 400
+
+// flagValidationError answers the vendor's validation envelope
+// {type, code, detail, attr} (ph-br-009). The code and attr are observed for
+// "unique" and "required"; the detail wording is INFERENCE from the framework
+// the vendor's errors follow, not an observed string.
+func flagValidationError(w http.ResponseWriter, code, detail, attr string) {
+	twincore.JSON(w, http.StatusBadRequest, map[string]any{
+		"type":   "validation_error",
+		"code":   code,
+		"detail": detail,
+		"attr":   attr,
+	})
+}
+
+// flagCreator is the user a created flag names as created_by and
+// last_modified_by. The emulator has one project and one user, so the record
+// is fixed and deterministic. The fields are INFERENCE from the vendor's user
+// schema; no real user was observed.
+func flagCreator() map[string]any {
+	return map[string]any{
+		"id":                   1,
+		"uuid":                 "0190a7c5-0000-7000-8000-000000000001",
+		"distinct_id":          "wt-user-1",
+		"first_name":           "WonderTwin",
+		"last_name":            "",
+		"email":                "user@wondertwin.local",
+		"is_email_verified":    false,
+		"hedgehog_config":      nil,
+		"role_at_organization": "admin",
+	}
+}
+
+// CreateFeatureFlag handles POST /api/projects/{project_id}/feature_flags/.
+// It answers 201 with the full flag record, version 1, filters as sent
+// (ph-br-009). A missing key answers 400 code required, and a key held by a
+// flag that is not deleted answers 400 code unique with attr key. The project
+// id in the path is accepted and ignored: the emulator holds one project.
 func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Key               string `json:"key"`
-		Name              string `json:"name"`
-		Active            *bool  `json:"active"`
-		RolloutPercentage *int   `json:"rollout_percentage"`
+		Key      *string        `json:"key"`
+		Name     string         `json:"name"`
+		Active   *bool          `json:"active"`
+		Archived bool           `json:"archived"`
+		Tags     []string       `json:"tags"`
+		Filters  map[string]any `json:"filters"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// INFERENCE: the vendor's answer to a body that is not a JSON object
+		// was not observed.
 		twincore.JSON(w, http.StatusBadRequest, map[string]any{
 			"type":   "validation_error",
-			"code":   "required",
-			"detail": "key is required",
+			"code":   "parse_error",
+			"detail": "JSON parse error.",
+			"attr":   nil,
 		})
 		return
 	}
+	if req.Key == nil || *req.Key == "" {
+		flagValidationError(w, "required", "This field is required.", "key")
+		return
+	}
+	if len(*req.Key) > maxFlagKeyLength {
+		flagValidationError(w, "max_length",
+			fmt.Sprintf("Ensure this field has no more than %d characters.", maxFlagKeyLength), "key")
+		return
+	}
 
-	enabled := true
+	active := true
 	if req.Active != nil {
-		enabled = *req.Active
+		active = *req.Active
+	}
+	filters := req.Filters
+	if filters == nil {
+		// INFERENCE: a flag created without filters targets everyone; a nil
+		// rollout percentage means 100%, as in the vendor's evaluation.
+		filters = map[string]any{"groups": []any{map[string]any{"properties": []any{}}}}
+	}
+	if req.Tags == nil {
+		req.Tags = []string{}
 	}
 
-	flag := store.FeatureFlag{
-		Key:     req.Key,
-		Enabled: enabled,
+	flag, err := h.store.CreateFlag(store.FeatureFlag{
+		Key:       *req.Key,
+		Name:      req.Name,
+		Enabled:   active,
+		Archived:  req.Archived,
+		Tags:      req.Tags,
+		Filters:   filters,
+		CreatedBy: flagCreator(),
+	})
+	if err != nil {
+		flagValidationError(w, "unique", "There is already a feature flag with this key.", "key")
+		return
 	}
+	twincore.JSON(w, http.StatusCreated, flagRecord(flag))
+}
 
-	h.store.SetFeatureFlag(flag)
-	twincore.JSON(w, http.StatusCreated, flagToAPI(flag))
+// flagStatus is the record's status: ACTIVE, DELETED once soft-deleted
+// (observed, ph-br-009) and INACTIVE when active is false (INFERENCE: the
+// vendor's INACTIVE was not observed).
+func flagStatus(flag store.FeatureFlag) string {
+	switch {
+	case flag.Deleted:
+		return "DELETED"
+	case !flag.Enabled:
+		return "INACTIVE"
+	default:
+		return "ACTIVE"
+	}
+}
+
+// flagRecord builds the vendor's flag record (record-type-catalog.json,
+// FeatureFlag) from a stored flag. Fields the emulator does not model are
+// fixed defaults drawn from the vendor's schema types, so a client that reads
+// any field finds it present; those values are INFERENCE, not observed.
+func flagRecord(flag store.FeatureFlag) map[string]any {
+	filters := flag.Filters
+	if filters == nil {
+		filters = map[string]any{}
+	}
+	tags := flag.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	createdBy := flag.CreatedBy
+	if createdBy == nil {
+		createdBy = flagCreator()
+	}
+	var updatedAt any
+	if flag.UpdatedAt != "" {
+		updatedAt = flag.UpdatedAt
+	}
+	return map[string]any{
+		"id":                           flag.ID,
+		"name":                         flag.Name,
+		"key":                          flag.Key,
+		"filters":                      filters,
+		"deleted":                      flag.Deleted,
+		"active":                       flag.Enabled,
+		"archived":                     flag.Archived,
+		"created_by":                   createdBy,
+		"created_at":                   flag.CreatedAt,
+		"updated_at":                   updatedAt,
+		"version":                      flag.Version,
+		"last_modified_by":             createdBy,
+		"ensure_experience_continuity": false,
+		"experiment_set":               []any{},
+		"experiment_set_metadata":      []any{},
+		"surveys":                      map[string]any{},
+		"features":                     map[string]any{},
+		"can_edit":                     true,
+		"tags":                         tags,
+		"evaluation_contexts":          []any{},
+		"usage_dashboard":              nil,
+		"analytics_dashboards":         []any{},
+		"has_enriched_analytics":       false,
+		"user_access_level":            "manager",
+		"is_remote_configuration":      false,
+		"has_encrypted_payloads":       false,
+		"status":                       flagStatus(flag),
+		"evaluation_runtime":           nil,
+		"bucketing_identifier":         nil,
+		"last_called_at":               nil,
+		"is_used_in_replay_settings":   false,
+		"is_eligible_for_experiment":   true,
+	}
 }
 
 // UpdateFeatureFlag handles PATCH /api/projects/{project_id}/feature_flags/{id}/
