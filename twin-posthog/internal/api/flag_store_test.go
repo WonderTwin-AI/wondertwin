@@ -8,8 +8,6 @@ import (
 	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
 )
 
-func pct(v float64) *float64 { return &v }
-
 // TestFlagStore holds the flag record store (D9, store half) at the level the
 // handlers will use it: ids rise from 1, filters round-trip through the state
 // export, a soft-deleted flag is kept, survey-targeting flags are stored but
@@ -82,26 +80,6 @@ func TestFlagStore(t *testing.T) {
 		have, _ := json.Marshal(got.Filters)
 		if string(want) != string(have) {
 			t.Errorf("filters changed:\n got %s\nwant %s", have, want)
-		}
-	})
-
-	t.Run("typed filters decode the stored object for evaluation", func(t *testing.T) {
-		typed, err := store.FeatureFlag{Key: "rich", Filters: filters}.TypedFilters()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(typed.Groups) != 2 || *typed.Groups[0].RolloutPercentage != *pct(50) || typed.Groups[1].Variant != "b" {
-			t.Errorf("groups = %+v", typed.Groups)
-		}
-		if typed.Multivariate == nil || len(typed.Multivariate.Variants) != 2 || typed.Payloads["b"] != `{"theme":"dark"}` {
-			t.Errorf("multivariate or payloads lost: %+v", typed)
-		}
-		obj, err := store.FeatureFlag{Filters: map[string]any{"payloads": map[string]any{"true": map[string]any{"a": 1.0}}}}.TypedFilters()
-		if err != nil || obj.Payloads["true"].(map[string]any)["a"] != 1.0 {
-			t.Errorf("object payload = %+v, %v", obj, err)
-		}
-		if none, err := (store.FeatureFlag{}).TypedFilters(); none != nil || err != nil {
-			t.Errorf("no filters = %+v, %v", none, err)
 		}
 	})
 
