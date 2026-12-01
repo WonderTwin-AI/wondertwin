@@ -160,6 +160,19 @@ func props(name string) []prop {
 	for _, n := range includable[name] {
 		skip[n] = true
 	}
+	// A schema with a type enum, such as a payment method, carries a hash
+	// named after each type. Stripe returns only the hash for the object's
+	// own type, so a card payment method has card and no sepa_debit; a
+	// nullable hash is returned as null instead. The non-nullable hashes are
+	// never filled, and one the handler writes is still completed.
+	typeHash := map[string]bool{}
+	if t := s.Properties["type"]; t != nil {
+		for _, v := range t.Enum {
+			if n, ok := v.(string); ok {
+				typeHash[n] = true
+			}
+		}
+	}
 	var out []prop
 	for _, k := range sortedKeys(s.Properties) {
 		if skip[k] {
@@ -173,6 +186,8 @@ func props(name string) []prop {
 		switch {
 		case p.Nullable:
 			pr.fill = fillNull
+		case typeHash[k]:
+			// never filled
 		case isStringMap(p):
 			pr.fill = fillEmptyMap
 		case p.Type == "array":
