@@ -9,9 +9,9 @@
 #   python/  posthog-python 7.91.1, pinned by uv.lock
 #
 # Test-only: nothing here is part of the Go build (the Go client builds only
-# under the sdksmoke tag, in a copy outside the module), and every SDK client
-# is installed into scratch space, never into the tree. A case an SDK cannot
-# express reports n/a.
+# under the ignore tag, which go mod tidy skips, in a copy outside the module),
+# and every SDK client is installed into scratch space, never into the tree. A
+# case an SDK cannot express reports n/a.
 #
 #   twin-posthog/sdk-smoke/run.sh             # build and run against a fresh binary
 #   BINARY=/path/to/twin-posthog run.sh       # run against an existing binary
@@ -59,7 +59,7 @@ mkdir -p "$work/go"
 cp "$here/go/smoke.go" "$work/go/"
 cp "$here/go/posthog-go.mod" "$work/go/go.mod"
 cp "$here/go/posthog-go.sum" "$work/go/go.sum"
-(cd "$work/go" && POSTHOG_EMULATOR_URL="$base" go run -tags sdksmoke . >>"$results") 2>"$work/go.log" || status=1
+(cd "$work/go" && POSTHOG_EMULATOR_URL="$base" go run smoke.go >>"$results") 2>"$work/go.log" || status=1
 
 python3 - "$results" <<'PY' || status=1
 import json, sys

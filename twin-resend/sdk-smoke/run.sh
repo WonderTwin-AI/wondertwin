@@ -10,9 +10,9 @@
 #   node/      resend-node 6.30.0, pinned by package-lock.json
 #
 # Test-only: nothing here is part of the Go build (the Go client builds only
-# under the sdksmoke tag, in a copy outside the module), and every SDK client
-# is installed into scratch space, never into the tree. A case an SDK cannot
-# express reports n/a.
+# under the ignore tag, which go mod tidy skips, in a copy outside the module),
+# and every SDK client is installed into scratch space, never into the tree. A
+# case an SDK cannot express reports n/a.
 #
 #   twin-resend/sdk-smoke/run.sh             # build and run against a fresh binary
 #   BINARY=/path/to/twin-resend run.sh       # run against an existing binary
@@ -64,7 +64,7 @@ mkdir -p "$work/resendgo"
 cp "$here/resendgo/smoke.go" "$work/resendgo/"
 cp "$here/resendgo/resend-go.mod" "$work/resendgo/go.mod"
 cp "$here/resendgo/resend-go.sum" "$work/resendgo/go.sum"
-(cd "$work/resendgo" && RESEND_EMULATOR_URL="$base" go run -tags sdksmoke . >>"$results") 2>"$work/resendgo.log" || status=1
+(cd "$work/resendgo" && RESEND_EMULATOR_URL="$base" go run smoke.go >>"$results") 2>"$work/resendgo.log" || status=1
 
 python3 - "$results" <<'PY' || status=1
 import json, sys
