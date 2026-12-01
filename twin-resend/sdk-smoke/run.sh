@@ -9,10 +9,11 @@
 #   python/    resend-python 2.48.0, pinned by uv.lock
 #   node/      resend-node 6.30.0, pinned by package-lock.json
 #
-# Test-only: nothing here is part of the Go build (the Go client builds only
-# under the ignore tag, which go mod tidy skips, in a copy outside the module),
-# and every SDK client is installed into scratch space, never into the tree. A
-# case an SDK cannot express reports n/a.
+# Test-only: nothing here is part of the Go build. The ignore build constraint
+# keeps the Go client out of every package build and out of go mod tidy; it is
+# built only when this script names it, in a copy outside the module. Every SDK
+# client is installed into scratch space, never into the tree. A case an SDK
+# cannot express reports n/a.
 #
 #   twin-resend/sdk-smoke/run.sh             # build and run against a fresh binary
 #   BINARY=/path/to/twin-resend run.sh       # run against an existing binary

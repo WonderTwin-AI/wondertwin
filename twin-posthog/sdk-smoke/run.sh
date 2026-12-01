@@ -8,10 +8,11 @@
 #   go/      posthog-go v1.44.1, pinned by posthog-go.mod and posthog-go.sum
 #   python/  posthog-python 7.91.1, pinned by uv.lock
 #
-# Test-only: nothing here is part of the Go build (the Go client builds only
-# under the ignore tag, which go mod tidy skips, in a copy outside the module),
-# and every SDK client is installed into scratch space, never into the tree. A
-# case an SDK cannot express reports n/a.
+# Test-only: nothing here is part of the Go build. The ignore build constraint
+# keeps the Go client out of every package build and out of go mod tidy; it is
+# built only when this script names it, in a copy outside the module. Every SDK
+# client is installed into scratch space, never into the tree. A case an SDK
+# cannot express reports n/a.
 #
 #   twin-posthog/sdk-smoke/run.sh             # build and run against a fresh binary
 #   BINARY=/path/to/twin-posthog run.sh       # run against an existing binary
