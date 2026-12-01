@@ -232,6 +232,99 @@
         "crud-016",
         "lifecycle-004"
       ]
+    },
+    {
+      "route": "invoices, invoice lines, subscriptions, discounts and promotion codes: pre-basil shapes",
+      "stripe": "At dahlia, an invoice links its subscription and payment through parent and payments, not top-level subscription, paid and payment_intent; an invoice line carries pricing and parent, not price and type; a subscription's billing period is on each item; a discount names its coupon under source.coupon; a promotion code names its coupon under promotion",
+      "app_emulator": "Serves the pre-basil shapes: invoices carry top-level subscription, paid and payment_intent with parent null; invoice lines carry price (expanded) and type with pricing and parent null; subscriptions carry current_period_start and current_period_end at the top level and not on items; discounts carry coupon and no source; promotion codes carry coupon and no promotion, and create requires coupon",
+      "reason": "The handlers predate the basil changes; a later dahlia plan moves each object to the dahlia shape. Code that reads the dahlia fields, such as line.pricing.price_details, finds null",
+      "quirk_ids": [
+        "crud-005"
+      ]
+    },
+    {
+      "route": "charges and transfers: fields not modelled",
+      "stripe": "A charge carries payment_method_details, outcome and amount_captured; a transfer carries its reversals list",
+      "app_emulator": "A charge returns payment_method_details and outcome as null and has no amount_captured; a transfer has amount_reversed and reversed but no reversals list (the reversal routes are served)",
+      "reason": "Card details, risk outcomes and capture amounts are not modelled",
+      "quirk_ids": []
+    },
+    {
+      "route": "PaymentIntents in requires_action, next_action",
+      "stripe": "Returns next_action describing what the customer must do, such as use_stripe_sdk or redirect_to_url for 3D Secure",
+      "app_emulator": "Returns next_action as null; complete the authentication with POST /admin/payment_intents/{id}/authenticate. off_session=true does not change this",
+      "reason": "There is no hosted authentication flow to point to",
+      "quirk_ids": [
+        "lifecycle-002"
+      ]
+    },
+    {
+      "route": "parameters accepted and ignored",
+      "stripe": "Acts on invoice_settings[default_payment_method] on customer create and update, payment_behavior and trial_end on subscription create, and setup_future_usage, off_session and receipt_email on PaymentIntent create and confirm",
+      "app_emulator": "Accepts them with 200 and ignores them: the customer's invoice_settings.default_payment_method stays null, a subscription is active with trial_end null whatever payment_behavior or trial_end say (only trial_period_days sets a trial), and the PaymentIntent fields come back null",
+      "reason": "Not yet modelled; refusing them would break integrations that always send them",
+      "quirk_ids": []
+    },
+    {
+      "route": "test payment methods and card numbers",
+      "stripe": "Only documented test values work: unknown payment method ids are refused, and a 3D Secure test card or test payment method requires authentication",
+      "app_emulator": "An unknown payment method id confirms as succeeded. Succeed: pm_card_visa, visa_debit, mastercard, mastercard_debit, mastercard_prepaid, amex, discover, diners, jcb, unionpay, bypassPending, bypassPendingInternational, and tok_visa, visa_debit, mastercard, amex, bypassPending, bypassPendingInternational. Decline: the documented chargeDeclined, insufficient funds, lost, stolen, expired, incorrect CVC, processing error, velocity limit and fraudulent values. Cards 4000000000003220, 4000000000003063 and 4000000000003097 require 3D Secure; no pm_ or tok_ value does",
+      "reason": "Only the test values listed are modelled; an unknown id succeeding keeps scenario tests that use other documented values running",
+      "quirk_ids": [
+        "identity-002"
+      ]
+    },
+    {
+      "route": "GET /v1/{resource}/search",
+      "stripe": "Search endpoints for customers, charges, payment intents, subscriptions, invoices, prices and products run a query and return next_page tokens",
+      "app_emulator": "No search route is served: a search request without query reaches the retrieve route and gets 404 resource_missing (\"No such customer: 'search'\"); with query it gets 400 parameter_unknown",
+      "reason": "The search query language is not modelled; use the list endpoints",
+      "quirk_ids": [
+        "query-001"
+      ]
+    },
+    {
+      "route": "Stripe-Account header",
+      "stripe": "Scopes every request to the connected account it names, and refuses an account that does not exist",
+      "app_emulator": "Scopes only the balance: GET /v1/balance is per account, and a payout debits and credits the named account's balance, but payouts and every other resource are stored and listed for all accounts. An unknown account id is accepted",
+      "reason": "Per-account storage is not modelled beyond balances",
+      "quirk_ids": [
+        "identity-003"
+      ]
+    },
+    {
+      "route": "Request-Id response header",
+      "stripe": "Sends Request-Id on every response, success or error",
+      "app_emulator": "Sends no Request-Id header",
+      "reason": "Not yet added; nothing in the app emulator traces requests by id",
+      "quirk_ids": [
+        "envelope-001"
+      ]
+    },
+    {
+      "route": "list url values: invoice lines and account external accounts",
+      "stripe": "Serves GET /v1/invoices/{id}/lines and GET /v1/accounts/{id}/external_accounts, so an SDK can page through the lists",
+      "app_emulator": "Returns lines.url and external_accounts.url naming those routes, but neither is served: GET answers 404 Unrecognized request URL, so SDK auto-pagination past the first page fails",
+      "reason": "The list routes are not built; the embedded first page is complete for the data the app emulator creates",
+      "quirk_ids": [
+        "pagination-001"
+      ]
+    },
+    {
+      "route": "POST /v1/invoices/create_preview",
+      "stripe": "Previews the next invoice for a customer or subscription",
+      "app_emulator": "Not served: the request reaches POST /v1/invoices/{id}, so it gets 400 parameter_unknown, or 404 No such invoice: 'create_preview' without a body",
+      "reason": "Deferred in the dahlia plan",
+      "quirk_ids": []
+    },
+    {
+      "route": "unknown /v1 path without an API key",
+      "stripe": "Routes before authenticating: an unknown path gets 404 Unrecognized request URL with or without a key",
+      "app_emulator": "Authenticates first: an unknown path without a key gets 401 You did not provide an API key; with a key it gets the 404",
+      "reason": "The authentication middleware runs on the /v1 router before route matching",
+      "quirk_ids": [
+        "auth-004"
+      ]
     }
   ]
 }
