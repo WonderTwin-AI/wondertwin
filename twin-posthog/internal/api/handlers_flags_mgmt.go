@@ -11,13 +11,19 @@ import (
 	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
 )
 
-// ListFeatureFlags handles GET /api/projects/{project_id}/feature_flags/
+// ListFeatureFlags handles GET /api/projects/{project_id}/feature_flags/. It
+// answers {count, next, previous, results} with the full flag record for each
+// flag in id order. Deleted flags and the vendor's internal survey-targeting
+// flags are not listed (ph-br-007). The vendor pages this list with limit and
+// offset; the emulator answers the whole list in one page, so next and
+// previous are null (INFERENCE: not observed past one page, and recorded as a
+// divergence at closure).
 func (h *Handler) ListFeatureFlags(w http.ResponseWriter, r *http.Request) {
-	flags := h.store.GetFeatureFlags()
+	flags := h.store.ListFlags()
 
 	results := make([]map[string]any, 0, len(flags))
 	for _, flag := range flags {
-		results = append(results, flagToAPI(flag))
+		results = append(results, flagRecord(flag))
 	}
 
 	twincore.JSON(w, http.StatusOK, map[string]any{
@@ -28,24 +34,35 @@ func (h *Handler) ListFeatureFlags(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetFeatureFlag handles GET /api/projects/{project_id}/feature_flags/{id}/
-func (h *Handler) GetFeatureFlag(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "flag_id")
-	flags := h.store.GetFeatureFlags()
-
-	// Find by key or numeric ID
-	for _, flag := range flags {
-		if flag.Key == id {
-			twincore.JSON(w, http.StatusOK, flagToAPI(flag))
-			return
-		}
-	}
-
+// flagNotFound answers the vendor's not-found envelope. The type, code and
+// attr follow the framework's standard not-found error; the detail wording is
+// INFERENCE, as no read of a missing flag was captured.
+func flagNotFound(w http.ResponseWriter) {
 	twincore.JSON(w, http.StatusNotFound, map[string]any{
 		"type":   "invalid_request",
 		"code":   "not_found",
-		"detail": "Feature flag not found.",
+		"detail": "Not found.",
+		"attr":   nil,
 	})
+}
+
+// GetFeatureFlag handles GET /api/projects/{project_id}/feature_flags/{id}/.
+// The id is the flag's numeric id, not its key (D8). An id that is not a
+// number, or that no flag holds, answers 404. A soft-deleted flag is still
+// read, with deleted true and status DELETED; whether the vendor hides it is
+// INFERENCE and not observed.
+func (h *Handler) GetFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "flag_id"))
+	if err != nil {
+		flagNotFound(w)
+		return
+	}
+	flag, ok := h.store.FlagByID(id)
+	if !ok {
+		flagNotFound(w)
+		return
+	}
+	twincore.JSON(w, http.StatusOK, flagRecord(flag))
 }
 
 // maxFlagKeyLength is the key length the vendor's schema allows
