@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -75,7 +76,7 @@ func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
 // sets.
 func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
 	for i, g := range filters.Groups {
-		if g.AggregationGroupTypeIndex != nil {
+		if filters.AggregationGroupTypeIndex != nil || g.AggregationGroupTypeIndex != nil {
 			continue
 		}
 		if !matchAllProperties(g.Properties, person) {
@@ -179,16 +180,28 @@ func matchProperty(prop map[string]any, person map[string]any) bool {
 
 // equalOrIn is the SDK's exact comparison: a list value matches when any
 // member equals the user's value, otherwise the two values must be equal.
+// Objects and lists never equal anything.
 func equalOrIn(want, actual any) bool {
 	if list, ok := want.([]any); ok {
 		for _, w := range list {
-			if w == actual {
+			if scalarEqual(w, actual) {
 				return true
 			}
 		}
 		return false
 	}
-	return want == actual
+	return scalarEqual(want, actual)
+}
+
+func scalarEqual(a, b any) bool {
+	if !isScalar(a) || !isScalar(b) {
+		return false
+	}
+	return a == b
+}
+
+func isScalar(v any) bool {
+	return v == nil || reflect.TypeOf(v).Comparable()
 }
 
 // propString renders a property value as the SDK does for string operators.

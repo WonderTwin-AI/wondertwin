@@ -34,6 +34,8 @@ func TestConditions(t *testing.T) {
 			"age":   float64(30),
 			"score": "7.5",
 			"empty": nil,
+			"obj":   map[string]any{"a": float64(1)},
+			"tags":  []any{"x"},
 		}
 		for _, tc := range []struct {
 			name string
@@ -75,6 +77,9 @@ func TestConditions(t *testing.T) {
 			{"absent key never matches exact", prop("missing", "exact", "x"), false},
 			{"absent key never matches is_not", prop("missing", "is_not", "x"), false},
 			{"unknown operator never matches", prop("plan", "semver_gt", "1.0.0"), false},
+			{"exact object against object never matches", prop("obj", "exact", map[string]any{"a": float64(1)}), false},
+			{"exact nested list against list never matches", prop("tags", "exact", []any{[]any{"x"}}), false},
+			{"is_not object against object is a match", prop("obj", "is_not", map[string]any{"a": float64(1)}), true},
 			{"cohort property is not matched", map[string]any{"key": "id", "type": "cohort", "value": 1}, false},
 			{"flag property is not matched", map[string]any{"key": "other", "type": "flag", "value": true}, false},
 		} {
@@ -163,6 +168,10 @@ func TestConditions(t *testing.T) {
 		f := filtersFrom(t, `{"groups":[{"properties":[],"aggregation_group_type_index":0}]}`)
 		if evaluateConditions("f", f, "u", nil).Matched {
 			t.Errorf("a group-aggregated set matched a person")
+		}
+		f = filtersFrom(t, `{"aggregation_group_type_index":0,"groups":[{"properties":[],"rollout_percentage":100}]}`)
+		if out := evaluateConditions("f", f, "u", nil); out.Matched || out.Reason.Code != "no_condition_match" {
+			t.Errorf("a flag aggregated by group matched a person: %+v", out)
 		}
 	})
 
