@@ -276,7 +276,7 @@ func validRFC3339(s string) bool {
 // observed). The "ok" result is the only one this emulator produces:
 // "drop", "warning" and "retry" are vendor answers it never gives.
 func (h *Handler) CaptureV1(w http.ResponseWriter, r *http.Request) {
-	body, _, err := readCaptureBody(r)
+	body, err := readCaptureV1Body(r)
 	if err != nil {
 		// INFERENCE: the vendor's answer to an undecodable or oversized body
 		// was not observed.
