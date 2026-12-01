@@ -44,9 +44,9 @@ type FeatureFlag struct {
 
 // FeatureFlagFilters is a flag's targeting: condition groups with rollout
 // percentages and properties, multivariate variants and payloads
-// (record-type-catalog.json, FeatureFlagFilters; ph-br-006). Properties stay
-// generic maps so every operator and property type the vendor sends
-// round-trips unchanged.
+// (record-type-catalog.json, FeatureFlagFilters; ph-br-006). It is the typed
+// view an evaluation slice decodes FeatureFlag.Filters into; storage and
+// responses use FeatureFlag.Filters as sent, not this struct.
 type FeatureFlagFilters struct {
 	Groups                    []FlagConditionGroup `json:"groups,omitempty"`
 	Multivariate              *FlagMultivariate    `json:"multivariate,omitempty"`
