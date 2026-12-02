@@ -1,0 +1,109 @@
+{
+  "name": "PostHog app emulator health, capture, seed and evaluate",
+  "description": "Checks the app emulator is healthy, captures an event and reads it back through /admin, seeds a flag with one call and evaluates it on /flags, and lists a seeded early access feature.",
+  "setup": {
+    "reset": ["posthog"]
+  },
+  "steps": [
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:{{twins.posthog.port}}/admin/health"
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.status": "ok"
+        }
+      }
+    },
+    {
+      "name": "Capture an event",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:{{twins.posthog.port}}/capture/",
+        "body": {
+          "api_key": "phc_scenario",
+          "event": "page_view",
+          "distinct_id": "user-1",
+          "properties": {"plan": "pro"}
+        }
+      },
+      "assert": {
+        "status": 200
+      }
+    },
+    {
+      "name": "Read the event back",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:{{twins.posthog.port}}/admin/events?event=page_view"
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.total": 1,
+          "$.events[0].distinct_id": "user-1",
+          "$.events[0].properties.plan": "pro"
+        }
+      }
+    },
+    {
+      "name": "Seed a flag and an early access feature",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:{{twins.posthog.port}}/admin/seed",
+        "body": {
+          "feature_flags": [
+            {
+              "key": "new-nav",
+              "enabled": true,
+              "filters": {"groups": [{"properties": [], "rollout_percentage": 100}]}
+            }
+          ],
+          "early_access_features": [
+            {"name": "New nav", "stage": "beta", "flag_key": "new-nav"}
+          ]
+        }
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.status": "seeded"
+        }
+      }
+    },
+    {
+      "name": "Evaluate the flag",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:{{twins.posthog.port}}/flags/?v=2",
+        "body": {
+          "api_key": "phc_scenario",
+          "distinct_id": "user-1"
+        }
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.flags.new-nav.enabled": true
+        }
+      }
+    },
+    {
+      "name": "List the early access feature",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:{{twins.posthog.port}}/api/early_access_features/?token=phc_scenario"
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.earlyAccessFeatures[0].name": "New nav",
+          "$.earlyAccessFeatures[0].flagKey": "new-nav"
+        }
+      }
+    }
+  ]
+}

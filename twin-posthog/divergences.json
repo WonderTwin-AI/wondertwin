@@ -1,0 +1,142 @@
+{
+  "app_emulator": "twin-posthog",
+  "references": {
+    "docs": "posthog.com/docs and the PostHog OpenAPI spec 1.0.0 as served 2026-05-08; capture service source pinned 2026-11-16; probes of 2026-11-16 (sandbox)",
+    "sdks": [
+      "posthog-go v1.44.1",
+      "posthog-python 7.91.1",
+      "posthog-node 6.3.0",
+      "posthog-js 1.456.7"
+    ]
+  },
+  "status": "Declared at the close of posthog-bp1 under the operator's accepted MVP defaults. Entries marked not observed rest on SDK source and are settled by the live checks listed in the plan's hand-off, run only after the operator confirms the token's project.",
+  "divergences": [
+    {
+      "route": "capture routes, read-back after accepting an event",
+      "posthog": "An accepted event is readable through the query API about 27 to 45 seconds later, and an identical query text is cached (ph-ee-015, ph-br-011, ph-ee-016)",
+      "app_emulator": "An accepted event is readable at once through GET /admin/events",
+      "reason": "The emulator has no query pipeline; a test should not poll for tens of seconds",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; quirks ph-ee-015, ph-br-011"
+    },
+    {
+      "route": "any route that takes a project key",
+      "posthog": "Resolves the key to a project and refuses one it does not know",
+      "app_emulator": "Holds one project and no project registry. Any non-empty key is accepted and filed with the event; a missing key answers 401 invalid_api_key. An unknown but well-formed token is not refused",
+      "reason": "The emulator has no account or project list to check a key against",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s01; mvp.json"
+    },
+    {
+      "route": "POST /capture/, /e/, /batch/, legacy body uuid",
+      "posthog": "Keeps the uuid a client sends with an event",
+      "app_emulator": "Ignores a client uuid on the legacy routes and stores each event under an emulator-assigned id (evt_NNNNNN). Capture v1 stores the uuid it requires",
+      "reason": "Two legacy events that share a uuid would otherwise collapse into one stored record",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; review fix 072c2a05; quirk ph-ref-013"
+    },
+    {
+      "route": "capture routes, request body compression",
+      "posthog": "Not observed for zstd or br",
+      "app_emulator": "Decodes gzip (also gzip-js and Content-Encoding: gzip, and unmarked gzip by its magic bytes), base64 and form-wrapped bodies on every capture route, and deflate on capture v1 only. zstd and br are not decoded: the body is read as JSON and a legacy route answers 400 'failed to parse request'",
+      "reason": "No SDK the smoke drives sends zstd or br, and the vendor's handling was not observed",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s27; quirk ph-ref-013"
+    },
+    {
+      "route": "OPTIONS preflight on the capture, flags and config routes",
+      "posthog": "The vendor's allowed headers were not captured",
+      "app_emulator": "Advertises Accept, Authorization, Content-Type, Content-Encoding, X-PostHog-Api-Key and the four PostHog-* capture v1 headers, read from the SDK sources. A browser refuses a request that sends a header outside that list",
+      "reason": "The list is INFERENCE from posthog-js, posthog-go and capture v1 requirements, confirmed by the posthog-js smoke running through a CORS-enforcing XHR",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s04"
+    },
+    {
+      "route": "GET /array/{token}/config",
+      "posthog": "Returns the project's full browser remote config; only the first 1500 characters were captured",
+      "app_emulator": "Returns the keys posthog-js reads at boot with documented defaults for the rest (autocapture, capture settings, supportedCompression gzip and gzip-js, surveys and session recording off, empty siteApps). hasFeatureFlags is true when a flag that is not deleted exists. analytics.endpoint is the path /i/v0/e/. An empty token answers 404",
+      "reason": "The full vendor body was not captured; a later capture adds fields to the body only",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s22; quirk ph-br-012"
+    },
+    {
+      "route": "flag evaluation, cohort and flag-dependency properties",
+      "posthog": "Evaluates cohort membership and flag dependencies",
+      "app_emulator": "Treats a condition set with a cohort or flag-dependency property as not matching, with the no-match reason",
+      "reason": "Cohorts and dependencies were not observed and cohort data is not modelled in the community emulator",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16"
+    },
+    {
+      "route": "flag evaluation, group-aggregated flags",
+      "posthog": "Evaluates a flag or condition set aggregated by group type against group properties",
+      "app_emulator": "Skips any flag or set with aggregation_group_type_index; it never matches",
+      "reason": "Group properties are not read into evaluation",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16"
+    },
+    {
+      "route": "flag evaluation, values not observed",
+      "posthog": "Case-sensitivity of operators, numeric-string comparison, the value of condition_index on a miss, reason strings for a disabled flag, and requestId and config_version values were not observed",
+      "app_emulator": "Compares as posthog-python does (case-sensitive, a list value matches any member, ordered operators accept numbers and numeric strings, is_not_set matches an absent key); date and semver operators are not modelled; a miss has no condition index; the other values are fixed and documented in the code",
+      "reason": "Marked INFERENCE in the code at each site; the live checks in the hand-off list settle them",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16, s17, s18"
+    },
+    {
+      "route": "GET /api/projects/{project_id}/feature_flags/, paging",
+      "posthog": "Pages the list with limit and offset",
+      "app_emulator": "Answers every flag in one page with next and previous null. project_id is accepted and ignored",
+      "reason": "Paging past 100 flags was not observed; the emulator holds one project",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s12"
+    },
+    {
+      "route": "feature flag management, create, update and read bodies",
+      "posthog": "Fills created_by from the signed-in user and returns the full record",
+      "app_emulator": "Fills created_by with a fixed deterministic user and defaults the fields not observed (INACTIVE status, empty filters mean everyone, version bump on update). Detail strings for validation errors follow the framework's standard text",
+      "reason": "The user record, error wording and defaults beyond the observed ones were not captured",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s11, s12, s13; quirk ph-br-009"
+    },
+    {
+      "route": "DELETE /api/projects/{project_id}/feature_flags/{id}/",
+      "posthog": "Refuses a hard delete and tells the caller to PATCH deleted:true (ph-ee-008)",
+      "app_emulator": "Refuses a hard delete with 405 and an empty body, for a missing id as well as an existing one",
+      "reason": "The empty body is observed for an existing flag; the answer for a missing id and the absence of an Allow header are not",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s13; quirk ph-ee-008"
+    },
+    {
+      "route": "feature flags with has_encrypted_payloads",
+      "posthog": "Holds the payload encrypted and decrypts it on the remote_config route",
+      "app_emulator": "Stores the payload as sent and returns it as stored. Nothing is encrypted",
+      "reason": "The emulator has no key to encrypt with; a test reads the payload it seeded",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s14"
+    },
+    {
+      "route": "GET /api/projects/{project_id}/feature_flags/{id}/remote_config/",
+      "posthog": "Answers 404 for an ordinary flag (observed). The body for a remote configuration flag and for one with no payload was not observed",
+      "app_emulator": "Answers the payload for a flag marked is_remote_configuration, decoded from JSON when it is a string; a flag with no payload answers 200 null",
+      "reason": "Not observed; marked INFERENCE",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s14; quirk ph-br-009"
+    },
+    {
+      "route": "GET /api/early_access_features/",
+      "posthog": "Answers 200 {earlyAccessFeatures: []} for a project with none (observed). The body of a non-empty list, its default stages and the answer to a missing token were not observed",
+      "app_emulator": "Lists seeded features in the shape posthog-js declares (name, description, stage, documentationUrl, imageUrl, payload, flagKey), concept, alpha and beta by default, stage= honoured, draft and archived never listed. A missing token answers 401 invalid_api_key. There are no early access Management routes; features are seeded through POST /admin/seed",
+      "reason": "Seeding the capability is the operator's accepted default for this build",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s23, s25; mvp.json; quirk ph-br-012"
+    },
+    {
+      "route": "persons, aliases and groups",
+      "posthog": "Creates a person for every distinct id, merges persons on identify and alias, and serves persons, groups and events through the Management API and HogQL (ph-ee-009, ph-ee-016)",
+      "app_emulator": "Creates a person on $identify only. An alias or $anon_distinct_id joins ids to an existing person and folds a second person in; an alias for an id with no person does not create one. Properties merge from $set; $set_once and $unset are not applied. Persons, groups and events are read through /admin; the Management and HogQL routes are not modelled",
+      "reason": "Persons, groups, HogQL and the rest of the Management API are the commercial emulator's surface",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; mvp.json deferred"
+    },
+    {
+      "route": "event timestamps",
+      "posthog": "Not observed. The shipped-build probe expected a UTC timestamp for an event sent without one",
+      "app_emulator": "Uses the client timestamp, else the emulator clock formatted RFC 3339 in the host's local offset",
+      "reason": "The emulator clock is deterministic and pinned by /admin/time; its offset follows the host",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; research shipped-build-probe D12"
+    },
+    {
+      "route": "/admin/*",
+      "posthog": "No such routes",
+      "app_emulator": "Serves the fleet-standard operator routes plus /admin/events, /admin/persons, /admin/aliases, /admin/groups, /admin/feature-flags, and POST /admin/seed",
+      "reason": "Test affordances for deterministic state; none has a vendor equivalent",
+      "decision": "research/twins/posthog/divergence-records/admin-endpoints.json",
+      "category": "admin_endpoint"
+    }
+  ]
+}

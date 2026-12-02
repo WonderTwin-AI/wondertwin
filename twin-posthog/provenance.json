@@ -3,10 +3,10 @@
   "sdk_target": {
     "package": "github.com/posthog/posthog-go",
     "language": "go",
-    "version": "v0"
+    "version": "v1.44.1"
   },
-  "build": 2,
-  "generated_at": "2026-03-09T00:00:00-08:00",
+  "build": 3,
+  "generated_at": "2026-12-02T00:00:00Z",
   "sources": {
     "openapi": {
       "origin": "vendor_published",
@@ -14,7 +14,9 @@
     },
     "sdk_analysis": {
       "method": "manual",
-      "repo": "https://github.com/posthog/posthog-go"
+      "repo": "https://github.com/posthog/posthog-go",
+      "repo_ref": "v1.44.1"
     }
-  }
+  },
+  "research_archive": "wondertwin-docs/research/twins/posthog"
 }
