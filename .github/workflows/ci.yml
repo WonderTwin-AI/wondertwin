@@ -44,7 +44,23 @@ jobs:
           cache-dependency-path: "**/go.sum"
 
       - run: go vet ./...
-      - run: go test ./... -count=1 -timeout 120s
+      - name: Test the packages the change can affect
+        # A PR tests what scripts/select-tests picks from its diff, the same
+        # selector the no-mistakes gate runs. Pushes to main, the nightly
+        # schedule and manual runs test everything, which is the backstop
+        # for anything the selector cannot see.
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          pkgs=./...
+          if [ "$EVENT" = pull_request ]; then
+            git fetch --quiet origin "$BASE_REF"
+            pkgs=$(./scripts/select-tests "origin/$BASE_REF") || pkgs=./...
+          fi
+          # Word splitting is the point: one argument per package.
+          # shellcheck disable=SC2086
+          go test $pkgs -count=1 -timeout 120s
 
       - name: Validate twin schemas
         run: go run ./cmd/validate-schemas/
