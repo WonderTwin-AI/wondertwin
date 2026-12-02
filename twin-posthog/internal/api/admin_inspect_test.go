@@ -111,4 +111,20 @@ func TestAdminInspect(t *testing.T) {
 			t.Errorf("properties = %v, want name and seats merged", props)
 		}
 	})
+
+	t.Run("a list with no match is an empty array, not null", func(t *testing.T) {
+		_, tc := setupPostHog(t)
+		for path, key := range map[string]string{
+			"/admin/events?event=none":        "events",
+			"/admin/persons?distinct_id=none": "persons",
+			"/admin/groups?type=none":         "groups",
+			"/admin/aliases":                  "aliases",
+			"/admin/events":                   "events",
+		} {
+			got, ok := tc.Get(path).JSONMap()[key].([]any)
+			if !ok || len(got) != 0 {
+				t.Errorf("GET %s: %s = %v, want an empty array", path, key, got)
+			}
+		}
+	})
 }

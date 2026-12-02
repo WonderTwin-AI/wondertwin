@@ -557,7 +557,7 @@ func (h *Handler) AdminListEvents(w http.ResponseWriter, r *http.Request) {
 	events := h.store.Events.List()
 
 	if eventFilter != "" || distinctIDFilter != "" {
-		var filtered []store.StoredEvent
+		filtered := []store.StoredEvent{}
 		for _, evt := range events {
 			if eventFilter != "" && evt.Event != eventFilter {
 				continue
@@ -605,7 +605,7 @@ func (h *Handler) AdminListPersons(w http.ResponseWriter, r *http.Request) {
 	persons := h.store.Persons.List()
 
 	if distinctIDFilter != "" {
-		var filtered []store.Person
+		filtered := []store.Person{}
 		for _, p := range persons {
 			if p.HasID(distinctIDFilter) {
 				filtered = append(filtered, p)
@@ -639,7 +639,7 @@ func (h *Handler) AdminListGroups(w http.ResponseWriter, r *http.Request) {
 	groups := h.store.Groups.List()
 
 	if typeFilter != "" || keyFilter != "" {
-		var filtered []store.Group
+		filtered := []store.Group{}
 		for _, g := range groups {
 			if (typeFilter == "" || g.Type == typeFilter) && (keyFilter == "" || g.Key == keyFilter) {
 				filtered = append(filtered, g)
