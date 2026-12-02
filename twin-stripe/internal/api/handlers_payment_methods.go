@@ -114,6 +114,7 @@ func (h *Handler) AttachPaymentMethod(w http.ResponseWriter, r *http.Request) {
 	}
 	pm.Customer = customer
 	h.store.PaymentMethods.Set(id, pm)
+	h.emitEvent("payment_method.attached", mapFromJSON(pm))
 	twincore.JSON(w, http.StatusOK, pm)
 }
 

@@ -95,7 +95,6 @@ func (h *Handler) CreateCheckoutSession(w http.ResponseWriter, r *http.Request) 
 	untaxedCheckoutTotals(&cs)
 
 	h.store.CheckoutSessions.Set(id, cs)
-	h.emitEvent("checkout.session.created", h.renderCheckoutSession(cs, false))
 	m := h.renderCheckoutSession(cs, expandRequested(r, "line_items"))
 	if expandRequested(r, "total_details.breakdown") {
 		h.addTaxBreakdown(m, cs)

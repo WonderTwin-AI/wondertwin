@@ -80,6 +80,7 @@ func (h *Handler) CreateRefund(w http.ResponseWriter, r *http.Request) {
 	h.store.RecordBalanceTransaction("refund", id, ch.Currency, -amount, 0)
 
 	h.store.Refunds.Set(id, ref)
+	h.emitEvent("refund.created", mapFromJSON(ref))
 	h.emitEvent("charge.refunded", mapFromJSON(ch))
 	twincore.JSON(w, http.StatusOK, ref)
 }
