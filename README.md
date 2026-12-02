@@ -133,7 +133,7 @@ Works with any test framework. Go, Python, Node, Rust, Java — if it speaks HTT
 | **Stripe** | Payments, Refunds, Subscriptions, Invoices, Checkout Sessions, Connect, Events, Webhook delivery (see `twin-stripe/twin-manifest.json`) | 4111 |
 | **Twilio** | Messages, Verify (OTP send/check) | 4112 |
 | **Resend** | Email send (single, batch, scheduled), read-back and listing, test-address outcomes, Domains, API keys, Webhooks with signed delivery, Audiences, Contacts, Broadcasts (see `twin-resend/twin-manifest.json`) | 4113 |
-| **PostHog** | Event capture, batch ingestion, feature flag evaluation | 4114 |
+| **PostHog** | Event capture (including capture v1), batch ingestion, feature flag evaluation and management, remote config, early access features (see `twin-posthog/twin-manifest.json`) | 4114 |
 | **Logo.dev** | Logo image retrieval | 4116 |
 
 Twins reject unauthenticated calls the way the real service does. The PostHog
@@ -145,7 +145,8 @@ credential was sent, not that it is the right one. The Stripe app emulator is
 stricter about the key's shape: it accepts any `sk_test_` or `rk_test_` key and
 answers `401` to anything else. It also serves the Stripe API on the dahlia
 release only; other `Stripe-Version` values get a `400`. The declared
-differences from real Stripe are listed in `twin-stripe/divergences.json`.
+differences from real Stripe are listed in `twin-stripe/divergences.json`, and
+PostHog's in `twin-posthog/divergences.json`.
 
 More twins coming. [Request a twin →](https://github.com/wondertwin-ai/wondertwin/issues/new?template=twin-request.yml)
 
