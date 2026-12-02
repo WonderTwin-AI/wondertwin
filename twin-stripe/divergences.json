@@ -262,10 +262,12 @@
     },
     {
       "route": "parameters accepted and ignored",
-      "stripe": "Acts on invoice_settings[default_payment_method] on customer create and update, payment_behavior and trial_end on subscription create, and setup_future_usage, off_session and receipt_email on PaymentIntent create and confirm",
-      "app_emulator": "Accepts them with 200 and ignores them: the customer's invoice_settings.default_payment_method stays null, a subscription is active with trial_end null whatever payment_behavior or trial_end say (only trial_period_days sets a trial), and the PaymentIntent fields come back null",
+      "stripe": "Acts on invoice_settings[default_payment_method] on customer create and update, payment_behavior and trial_end on subscription create, and setup_future_usage, off_session and receipt_email on PaymentIntent create and confirm, and billing_details on POST /v1/payment_methods",
+      "app_emulator": "Accepts them with 200 and ignores them: the customer's invoice_settings.default_payment_method stays null, a subscription is active with trial_end null whatever payment_behavior or trial_end say (only trial_period_days sets a trial), the PaymentIntent fields come back null, and payment method create ignores billing_details[address], so the address comes back as an object of nulls, and keeps billing_details[email] and [phone] only when billing_details[name] is also sent",
       "reason": "Not yet modelled; refusing them would break integrations that always send them",
-      "quirk_ids": []
+      "quirk_ids": [
+        "null-003"
+      ]
     },
     {
       "route": "test payment methods and card numbers",
