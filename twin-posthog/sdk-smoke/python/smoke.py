@@ -101,6 +101,27 @@ case("capture v1", capture_mode="v1")(_v1_view)
 case("capture v1 with gzip", capture_mode="v1", capture_compression="gzip")(_v1_view)
 
 
+# Remote flag evaluation: POST /flags/?v=2. Flags are created through the
+# Management API, as a test would seed them, and evaluated by the SDK.
+def _seed_flags():
+    for body in (
+        {"key": "smoke-on", "filters": {"groups": [{"properties": [], "rollout_percentage": 100}]}},
+        {"key": "smoke-off", "filters": {"groups": [{"properties": [], "rollout_percentage": 0}]}},
+        {"key": "smoke-split", "filters": {
+            "groups": [{"properties": [], "rollout_percentage": 100}],
+            "multivariate": {"variants": [{"key": "only", "rollout_percentage": 100}]}}},
+    ):
+        requests.post(BASE + "/api/projects/1/feature_flags/", json=body, timeout=10).raise_for_status()
+
+
+@case("remote flag evaluation")
+def _(c):
+    _seed_flags()
+    assert c.get_feature_flag("smoke-on", "u7") is True, c.get_feature_flag("smoke-on", "u7")
+    assert c.get_feature_flag("smoke-off", "u7") is False, c.get_feature_flag("smoke-off", "u7")
+    assert c.get_feature_flag("smoke-split", "u7") == "only", c.get_feature_flag("smoke-split", "u7")
+
+
 for r in results:
     print(json.dumps(r))
 sys.exit(0 if all(r["pass"] for r in results) else 1)
