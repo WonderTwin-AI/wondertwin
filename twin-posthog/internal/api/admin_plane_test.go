@@ -149,8 +149,12 @@ func TestAdminPlaneLaunch(t *testing.T) {
 		_ = cmd.Wait()
 	})
 
+	// The window is long on purpose. Alone the binary serves health in about a
+	// second, but with the whole suite running (go test ./...) a freshly built
+	// binary took about 12 seconds to start listening, and a 10 second window
+	// failed with connection refused.
 	url := fmt.Sprintf("http://127.0.0.1:%d/admin/health", port)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(45 * time.Second)
 	for {
 		resp, err := http.Get(url)
 		if err == nil {
