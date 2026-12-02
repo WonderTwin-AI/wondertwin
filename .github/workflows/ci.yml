@@ -8,6 +8,11 @@ on:
     # PR's BASE branch, not its head, so a `[main]` filter gives a stacked
     # PR (one based on another feature branch) zero checks. Keep the
     # filter on push:, where it does mean what it looks like.
+  schedule:
+    # The full suite nightly, the backstop for anything select-tests cannot
+    # see. Runs on the default branch only, as GitHub schedules do.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
 
 jobs:
   build-and-test:
