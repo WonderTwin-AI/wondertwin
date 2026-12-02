@@ -77,6 +77,14 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Delete("/{flag_id}/", h.DeleteFeatureFlag)
 	})
 
+	// Browser SDK remote config, served from the ingestion host.
+	r.Group(func(r chi.Router) {
+		r.Use(h.mw.FaultInjection)
+
+		r.Get("/array/{token}/config", h.RemoteConfig)
+		r.Get("/array/{token}/config/", h.RemoteConfig)
+	})
+
 	// Early Access Features
 	r.Get("/api/early_access_features", h.ListEarlyAccessFeatures)
 	r.Get("/api/early_access_features/", h.ListEarlyAccessFeatures)
