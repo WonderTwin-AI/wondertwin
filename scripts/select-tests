@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Print the Go packages a change can affect, for `go test`.
+
+WHY. Every gate run and every CI run tested every package, so the cost of a
+change grew with the number of app emulators, and one emulator's flaky test
+could block a PR that never touched it. This picks the packages a change can
+reach and leaves the rest to the scheduled full run in ci.yml.
+
+USAGE. select-tests [BASE]   (BASE defaults to origin/main)
+
+Prints one import path per line, or the single line `./...` when the answer
+is "everything". The reason goes to stderr. It never exits non-zero on a
+selection problem: anything it cannot work out selects everything, so a
+caller can use the output as-is:
+
+    go test $(./scripts/select-tests) -count=1 -timeout 120s
+
+THE RULES. The changed files are the merge-base diff against BASE, plus
+staged, unstaged and untracked files, with renames split into both paths.
+
+  1. A file under an app emulator directory (twin-*/), of any kind, selects
+     that app emulator's packages plus every package that imports them,
+     directly or indirectly, including through tests. Taking the whole
+     directory rather than the one package covers the non-Go inputs an app
+     emulator reads, which all sit inside its own directory today:
+       - twin-plaid/internal/seed/*.json, read by //go:embed (found with
+         `grep -rn '//go:embed'`);
+       - twin-plaid/twin-manifest.json and divergences.json, read by
+         internal/api/closure_test.go as ../../ paths, and
+         twin-posthog/internal/api/admin_plane_test.go building
+         ../../cmd/twin-posthog (found with a grep for "../" string
+         literals in Go files);
+       - twin-*/twin.json, twin-manifest.json and provenance.json, read by
+         cmd/validate-schemas, which is in the platform set below.
+     No package outside the platform set reads a file under twin-*/, and no
+     app emulator reads a file outside its own directory.
+  2. Docs paths (docs/, Markdown at the top level or under .github/) select
+     only the platform set.
+  3. Anything else selects everything. That covers the shared code
+     (twinkit/, internal/, schemas/, go.mod, go.sum, .no-mistakes.yaml,
+     .github/workflows/) and every top-level file nobody has classified yet
+     (Tela's decision, 2026-12-02).
+  4. The platform set always runs: cmd/..., internal/registry,
+     internal/manifest, schemas and scripts. These are the cross-emulator
+     checks; cmd/validate-schemas reads every app emulator's JSON, and
+     scripts holds this selector's own tests.
+
+When in doubt it selects more: a BASE that does not resolve, an empty diff,
+a twin-*/ directory that no longer holds packages (a deleted or moved app
+emulator), or a failing `go list` all select everything.
+
+WHAT IT CANNOT SEE. A dependency that is not a Go import and not a file in
+the app emulator's own directory: a test reaching another directory through
+a path built at run time, a network fixture, an environment variable. Those
+are caught only by the full `go test ./...` that ci.yml runs on main and
+nightly.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path.cwd()
+EVERYTHING = "./..."
+PLATFORM_DIRS = ["cmd", "internal/registry", "internal/manifest", "schemas", "scripts"]
+
+
+class Unknown(Exception):
+    """The selection cannot be worked out; the caller selects everything."""
+
+
+def run(*args: str) -> str:
+    try:
+        out = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
+    except OSError as err:
+        raise Unknown(f"{args[0]}: {err}") from err
+    if out.returncode != 0:
+        raise Unknown(f"`{' '.join(args)}` failed: {out.stderr.strip()}")
+    return out.stdout
+
+
+def changed_files(base: str) -> set[str]:
+    merge_base = run("git", "merge-base", base, "HEAD").strip()
+    files = set()
+    # Merge-base against the working tree: committed, staged and unstaged.
+    files.update(run("git", "diff", "--name-only", "--no-renames", "-z", merge_base).split("\0"))
+    files.update(run("git", "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+    files.discard("")
+    return files
+
+
+def is_docs(path: str) -> bool:
+    if path.startswith("docs/"):
+        return True
+    if not path.endswith(".md"):
+        return False
+    return "/" not in path or (path.startswith(".github/") and not path.startswith(".github/workflows/"))
+
+
+def list_packages(*patterns: str) -> set[str]:
+    return set(run("go", "list", *patterns).split())
+
+
+def importers(targets: set[str], module_pkgs: set[str]) -> set[str]:
+    """Every module package that depends on a target, through code or tests."""
+    # -test lists each package's test variants with their transitive deps, and
+    # ForTest names the package a variant belongs to. A variant's own path and
+    # its deps can carry a " [p.test]" suffix, so it is stripped to compare.
+    out = run("go", "list", "-test", "-f",
+              '{{.ImportPath}}|{{.ForTest}}|{{join .Deps ","}}', "./...")
+    found = set()
+    for line in out.splitlines():
+        path, for_test, deps = line.split("|", 2)
+        owner = for_test or path.split(" ", 1)[0].removesuffix(".test")
+        if owner in module_pkgs and targets & {d.split(" ", 1)[0] for d in deps.split(",")}:
+            found.add(owner)
+    return found
+
+
+def select(base: str) -> tuple[list[str], str]:
+    global ROOT
+    # Runs from anywhere in the checkout; every path below is from its top.
+    ROOT = Path(run("git", "rev-parse", "--show-toplevel").strip())
+    files = changed_files(base)
+    if not files:
+        raise Unknown(f"no changes against {base}")
+
+    twins: set[str] = set()
+    docs: list[str] = []
+    for path in sorted(files):
+        top = path.split("/", 1)[0]
+        if top.startswith("twin-") and "/" in path:
+            twins.add(top)
+        elif is_docs(path):
+            docs.append(path)
+        else:
+            raise Unknown(f"{path} is outside every app emulator and docs path")
+
+    module_pkgs = list_packages("./...")
+    selected = list_packages(*[f"./{d}/..." for d in PLATFORM_DIRS if (ROOT / d).is_dir()])
+    twin_pkgs: set[str] = set()
+    for twin in sorted(twins):
+        if not (ROOT / twin).is_dir():
+            raise Unknown(f"{twin}/ changed but no longer exists")
+        pkgs = list_packages(f"./{twin}/...")
+        if not pkgs:
+            raise Unknown(f"{twin}/ changed but holds no packages")
+        twin_pkgs |= pkgs
+    if twin_pkgs:
+        selected |= twin_pkgs | importers(twin_pkgs, module_pkgs)
+
+    reason = f"app emulators: {', '.join(sorted(twins)) or 'none'}; docs files: {len(docs)}"
+    return sorted(selected), reason
+
+
+def main() -> int:
+    base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
+    try:
+        pkgs, reason = select(base)
+    # Anything unexpected is a selection it cannot vouch for, not a crash:
+    # an empty stdout would hand `go test` no packages at all.
+    except Exception as why:  # noqa: BLE001
+        print(f"select-tests: everything ({why})", file=sys.stderr)
+        print(EVERYTHING)
+        return 0
+    print(f"select-tests: {len(pkgs)} packages ({reason})", file=sys.stderr)
+    print("\n".join(pkgs))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
