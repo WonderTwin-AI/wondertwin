@@ -452,9 +452,9 @@ func (h *Handler) joinDistinctID(primary, other string) {
 		return
 	}
 	merged := append([]string{}, keep.IDs()...)
-	props := keep.Properties
-	if props == nil {
-		props = map[string]any{}
+	props := make(map[string]any, len(keep.Properties))
+	for k, v := range keep.Properties {
+		props[k] = v
 	}
 	oids, others := h.store.Persons.FilterWithIDs(func(_ string, p store.Person) bool {
 		return p.HasID(other)
