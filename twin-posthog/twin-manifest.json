@@ -2,16 +2,41 @@
   "display_name": "PostHog",
   "vendor_domain": "posthog.com",
   "category": "analytics",
-  "description": "Simulates the PostHog event capture, feature flag evaluation, identify, alias, group identify, exception tracking, and local evaluation API surfaces for the PostHog Go SDK.",
+  "description": "Simulates the PostHog ingest and feature flag surfaces: event capture on /capture/, /e/, /batch/, /i/v0/e/ and capture v1, flag evaluation on /flags v2 and v4, the legacy /decide/ and local evaluation definitions, flag create, read, update and soft delete, remote config for the browser SDK, early access features seeded through /admin, and event, person, alias and group inspection through /admin.",
   "sdk_target": {
     "primary": {
       "package": "github.com/posthog/posthog-go",
       "language": "go",
-      "version": "v0",
+      "version": "v1.44.1",
       "repo_url": "https://github.com/posthog/posthog-go",
       "docs_url": "https://posthog.com/docs/libraries/go"
     },
-    "additional": []
+    "additional": [
+      {
+        "package": "posthog",
+        "language": "python",
+        "version": "7.91.1",
+        "repo_url": "https://github.com/PostHog/posthog-python",
+        "compatibility": "tested",
+        "last_validated": "2026-12-02"
+      },
+      {
+        "package": "posthog-node",
+        "language": "javascript",
+        "version": "6.3.0",
+        "repo_url": "https://github.com/PostHog/posthog-js",
+        "compatibility": "tested",
+        "last_validated": "2026-12-02"
+      },
+      {
+        "package": "posthog-js",
+        "language": "javascript",
+        "version": "1.456.7",
+        "repo_url": "https://github.com/PostHog/posthog-js",
+        "compatibility": "tested",
+        "last_validated": "2026-12-02"
+      }
+    ]
   },
   "service_surface": {
     "openapi_spec": {
@@ -21,18 +46,25 @@
     },
     "auth_pattern": "api_key",
     "has_webhooks": false,
-    "resource_count": 8
+    "resource_count": 15
   },
   "coverage": {
     "resources_implemented": [
       "capture",
-      "decide",
+      "capture_v1",
+      "batch",
       "identify",
       "alias",
       "group_identify",
       "flags",
+      "decide",
       "local_evaluation",
-      "exceptions"
+      "feature_flag_management",
+      "feature_flag_remote_config",
+      "browser_remote_config",
+      "early_access_features",
+      "admin_inspection",
+      "admin_seeding"
     ],
     "resources_not_implemented": [
       "insights",
@@ -40,9 +72,11 @@
       "annotations",
       "experiments",
       "surveys",
-      "cohorts"
-    ],
-    "estimated_coverage_pct": 85
+      "cohorts",
+      "persons_management",
+      "hogql_query",
+      "session_recordings"
+    ]
   },
   "generation": {
     "method": "manual",

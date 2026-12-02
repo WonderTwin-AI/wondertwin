@@ -1,10 +1,10 @@
 {
   "name": "posthog",
-  "description": "Simulates the PostHog event capture, feature flag evaluation, identify, alias, group identify, exception tracking, and local evaluation API surfaces for the PostHog Go SDK.",
+  "description": "Simulates the PostHog ingest and feature flag surfaces: event capture on /capture/, /e/, /batch/, /i/v0/e/ and capture v1, flag evaluation on /flags v2 and v4, the legacy /decide/ and local evaluation definitions, flag create, read, update and soft delete, remote config for the browser SDK, early access features seeded through /admin, and event, person, alias and group inspection through /admin.",
   "category": "analytics",
   "sdk": {
     "package": "github.com/posthog/posthog-go",
-    "version": "v0"
+    "version": "v1.44.1"
   },
   "default_port": 4114
 }
