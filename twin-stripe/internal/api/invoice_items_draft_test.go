@@ -129,6 +129,27 @@ func TestIncludedPendingItemsListNewestFirst(t *testing.T) {
 	}
 }
 
+func TestIncludedPendingItemsNewestFirstAfterStateLoad(t *testing.T) {
+	_, tc := setupStripe(t)
+	cus := draftCustomer(t, tc)
+
+	state := tc.Get("/admin/state").JSONMap()
+	item := func(id string, created int) map[string]any {
+		return map[string]any{"id": id, "object": "invoiceitem", "customer": cus, "amount": 100,
+			"currency": "usd", "quantity": 1, "created": created}
+	}
+	state["invoice_items"] = map[string]any{
+		"ii_2":  item("ii_2", 1000),
+		"ii_10": item("ii_10", 2000),
+	}
+	tc.Post("/admin/state", state).AssertStatus(200)
+
+	inv := stripePost(tc, "/v1/invoices?customer="+cus+"&pending_invoice_items_behavior=include", nil).AssertStatus(200).JSONMap()
+	if got := lineItems(t, inv); len(got) != 2 || got[0] != "ii_10" || got[1] != "ii_2" {
+		t.Errorf("include lines = %v, want newest first [ii_10 ii_2]", got)
+	}
+}
+
 func TestIncludeWithMissingCouponLeavesItemsPending(t *testing.T) {
 	_, tc := setupStripe(t)
 	cus := draftCustomer(t, tc)

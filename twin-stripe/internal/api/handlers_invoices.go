@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -62,6 +63,7 @@ func (h *Handler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 		pending := h.store.InvoiceItems.Filter(func(_ string, ii store.InvoiceItem) bool {
 			return ii.Customer == customer && ii.Invoice == ""
 		})
+		sort.SliceStable(pending, func(i, j int) bool { return pending[i].Created < pending[j].Created })
 		for _, ii := range pending {
 			ii.Invoice = id
 			h.store.InvoiceItems.Set(ii.ID, ii)
