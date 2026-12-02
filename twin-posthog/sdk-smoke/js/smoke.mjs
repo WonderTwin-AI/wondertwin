@@ -60,6 +60,12 @@ async function until(what, fn, ms = 8000) {
     await sleep(100);
   }
 }
+function answer(what, register, ms = 8000) {
+  return new Promise((resolve, reject) => {
+    register(resolve);
+    setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms);
+  });
+}
 const assert = (cond, got) => {
   if (!cond) throw new Error(`unexpected: ${JSON.stringify(got)}`);
 };
@@ -147,7 +153,7 @@ await run("remote flag evaluation", async () => {
     ],
   });
   const ph = init();
-  await new Promise((resolve) => ph.onFeatureFlags(resolve));
+  await answer("feature flags", (resolve) => ph.onFeatureFlags(resolve));
   assert(ph.getFeatureFlag("smoke-on") === true, "smoke-on");
   assert(!ph.getFeatureFlag("smoke-off"), "smoke-off");
   assert(ph.getFeatureFlag("smoke-split") === "only", "smoke-split");
@@ -159,10 +165,7 @@ await run("seed through /admin/seed", async () => {
     early_access_features: [{ name: "Seeded", stage: "beta", flag_key: "seeded-split" }],
   });
   const ph = init();
-  const features = await new Promise((resolve, reject) => {
-    ph.getEarlyAccessFeatures((f) => resolve(f), true);
-    setTimeout(() => reject(new Error("no early access answer")), 8000);
-  });
+  const features = await answer("early access features", (resolve) => ph.getEarlyAccessFeatures(resolve, true));
   assert(features.map((f) => f.name).join() === "Seeded" && features[0].flagKey === "seeded-split", features);
 });
 

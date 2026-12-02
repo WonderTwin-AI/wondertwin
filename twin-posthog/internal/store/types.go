@@ -123,8 +123,8 @@ type Group struct {
 
 // EarlyAccessFeature is an early access feature attached to a flag
 // (record-type-catalog.json, EarlyAccessFeature). FlagKey names the flag it
-// enables; the public list resolves it against the flag store, so a feature
-// whose flag was deleted still lists with the key alone.
+// enables; the public list passes it through unchanged and does not look the
+// flag up.
 type EarlyAccessFeature struct {
 	ID               string         `json:"id"`
 	Name             string         `json:"name"`
