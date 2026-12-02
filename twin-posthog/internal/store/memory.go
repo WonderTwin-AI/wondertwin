@@ -22,6 +22,7 @@ type MemoryStore struct {
 	mu           sync.RWMutex
 	FeatureFlags map[string]FeatureFlag
 	lastFlagID   int
+	earlyAccess  map[string]EarlyAccessFeature
 }
 
 // surveyFlagPrefix marks the vendor's internal survey-targeting flags. They
@@ -45,7 +46,27 @@ func New() *MemoryStore {
 		Groups:       pkgstate.New[Group]("grp"),
 		Clock:        pkgstate.NewClock(),
 		FeatureFlags: make(map[string]FeatureFlag),
+		earlyAccess:  make(map[string]EarlyAccessFeature),
 	}
+}
+
+// SetEarlyAccessFeature stores a feature by id, replacing any with that id.
+func (s *MemoryStore) SetEarlyAccessFeature(f EarlyAccessFeature) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.earlyAccess[f.ID] = f
+}
+
+// ListEarlyAccessFeatures returns the features in id order.
+func (s *MemoryStore) ListEarlyAccessFeatures() []EarlyAccessFeature {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]EarlyAccessFeature, 0, len(s.earlyAccess))
+	for _, f := range s.earlyAccess {
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 // GetFeatureFlags returns a copy of all feature flags.
@@ -213,12 +234,13 @@ func (s *MemoryStore) SoftDeleteFlag(id int) (FeatureFlag, bool) {
 
 // stateSnapshot is the JSON-serializable state for admin endpoints.
 type stateSnapshot struct {
-	Events       map[string]StoredEvent  `json:"events"`
-	Persons      map[string]Person       `json:"persons"`
-	Aliases      map[string]AliasMapping `json:"aliases"`
-	Groups       map[string]Group        `json:"groups"`
-	FeatureFlags map[string]FeatureFlag  `json:"feature_flags"`
-	LastFlagID   int                     `json:"last_flag_id,omitempty"`
+	Events       map[string]StoredEvent        `json:"events"`
+	Persons      map[string]Person             `json:"persons"`
+	Aliases      map[string]AliasMapping       `json:"aliases"`
+	Groups       map[string]Group              `json:"groups"`
+	FeatureFlags map[string]FeatureFlag        `json:"feature_flags"`
+	LastFlagID   int                           `json:"last_flag_id,omitempty"`
+	EarlyAccess  map[string]EarlyAccessFeature `json:"early_access_features,omitempty"`
 }
 
 // Snapshot returns the full state as a JSON-serializable value.
@@ -230,7 +252,18 @@ func (s *MemoryStore) Snapshot() any {
 		Groups:       s.Groups.Snapshot(),
 		FeatureFlags: s.GetFeatureFlags(),
 		LastFlagID:   s.flagIDCounter(),
+		EarlyAccess:  s.earlyAccessCopy(),
 	}
+}
+
+func (s *MemoryStore) earlyAccessCopy() map[string]EarlyAccessFeature {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]EarlyAccessFeature, len(s.earlyAccess))
+	for k, v := range s.earlyAccess {
+		out[k] = v
+	}
+	return out
 }
 
 func (s *MemoryStore) flagIDCounter() int {
@@ -257,6 +290,10 @@ func (s *MemoryStore) LoadState(data []byte) error {
 		s.FeatureFlags = snap.FeatureFlags
 	}
 	s.lastFlagID = snap.LastFlagID
+	s.earlyAccess = make(map[string]EarlyAccessFeature, len(snap.EarlyAccess))
+	for k, v := range snap.EarlyAccess {
+		s.earlyAccess[k] = v
+	}
 	keys := make([]string, 0, len(s.FeatureFlags))
 	for k, f := range s.FeatureFlags {
 		s.noteFlagIDLocked(f.ID)
@@ -283,4 +320,5 @@ func (s *MemoryStore) Reset() {
 	defer s.mu.Unlock()
 	s.FeatureFlags = make(map[string]FeatureFlag)
 	s.lastFlagID = 0
+	s.earlyAccess = make(map[string]EarlyAccessFeature)
 }

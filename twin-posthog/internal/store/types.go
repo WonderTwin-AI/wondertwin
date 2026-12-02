@@ -120,3 +120,18 @@ type Group struct {
 	Properties map[string]any `json:"properties,omitempty"`
 	CreatedAt  string         `json:"created_at"`
 }
+
+// EarlyAccessFeature is an early access feature attached to a flag
+// (record-type-catalog.json, EarlyAccessFeature). FlagKey names the flag it
+// enables; the public list resolves it against the flag store, so a feature
+// whose flag was deleted still lists with the key alone.
+type EarlyAccessFeature struct {
+	ID               string         `json:"id"`
+	Name             string         `json:"name"`
+	Description      string         `json:"description,omitempty"`
+	Stage            string         `json:"stage"`
+	DocumentationURL string         `json:"documentation_url,omitempty"`
+	FlagKey          string         `json:"flag_key"`
+	Payload          map[string]any `json:"payload,omitempty"`
+	CreatedAt        string         `json:"created_at,omitempty"`
+}
