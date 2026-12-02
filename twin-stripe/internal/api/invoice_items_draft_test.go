@@ -109,6 +109,42 @@ func TestNewInvoiceLeavesPendingItemsUnlessIncluded(t *testing.T) {
 	}
 }
 
+func TestIncludedPendingItemsListNewestFirst(t *testing.T) {
+	_, tc := setupStripe(t)
+	cus := draftCustomer(t, tc)
+	var created []string
+	for i := 0; i < 12; i++ {
+		created = append(created, addItem(t, tc, cus, "", "100"))
+	}
+
+	inv := stripePost(tc, "/v1/invoices?customer="+cus+"&pending_invoice_items_behavior=include", nil).AssertStatus(200).JSONMap()
+	got := lineItems(t, inv)
+	if len(got) != len(created) {
+		t.Fatalf("include lines = %v, want %d lines", got, len(created))
+	}
+	for i, id := range got {
+		if want := created[len(created)-1-i]; id != want {
+			t.Fatalf("include lines = %v, want newest first, reverse of %v", got, created)
+		}
+	}
+}
+
+func TestIncludeWithMissingCouponLeavesItemsPending(t *testing.T) {
+	_, tc := setupStripe(t)
+	cus := draftCustomer(t, tc)
+	pending := addItem(t, tc, cus, "", "1000")
+
+	stripePost(tc, "/v1/invoices?customer="+cus+"&pending_invoice_items_behavior=include&discounts[0][coupon]=coup_missing", nil).AssertStatus(400)
+	if item := stripeGet(tc, "/v1/invoiceitems/"+pending).AssertStatus(200).JSONMap(); item["invoice"] != nil {
+		t.Errorf("item invoice after rejected create = %v, want null", item["invoice"])
+	}
+
+	included := stripePost(tc, "/v1/invoices?customer="+cus+"&pending_invoice_items_behavior=include", nil).AssertStatus(200).JSONMap()
+	if got := lineItems(t, included); len(got) != 1 || got[0] != pending {
+		t.Errorf("include lines after rejected create = %v, want [%s]", got, pending)
+	}
+}
+
 type itemErrorCase struct {
 	name, method, path        string
 	typ, code, message, param string

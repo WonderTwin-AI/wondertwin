@@ -3,7 +3,6 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"sort"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -46,18 +45,22 @@ func (h *Handler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 		inv.CollectionMethod = cm
 	}
 
+	couponID := r.FormValue("discounts[0][coupon]")
+	var coup store.Coupon
+	if couponID != "" {
+		var ok bool
+		if coup, ok = h.store.Coupons.Get(couponID); !ok {
+			stripeError(w, http.StatusBadRequest, "invalid_request_error", "resource_missing", "No such coupon: "+couponID)
+			return
+		}
+	}
+
 	// Stripe leaves a customer's pending invoice items pending unless the
 	// request asks for them; then they join the draft like any other item.
 	inv.Lines = &store.InvoiceLines{Object: "list", Data: []store.InvoiceLine{}, URL: "/v1/invoices/" + id + "/lines"}
 	if r.FormValue("pending_invoice_items_behavior") == "include" {
 		pending := h.store.InvoiceItems.Filter(func(_ string, ii store.InvoiceItem) bool {
 			return ii.Customer == customer && ii.Invoice == ""
-		})
-		sort.Slice(pending, func(i, j int) bool {
-			if pending[i].Created != pending[j].Created {
-				return pending[i].Created < pending[j].Created
-			}
-			return pending[i].ID < pending[j].ID
 		})
 		for _, ii := range pending {
 			ii.Invoice = id
@@ -67,12 +70,7 @@ func (h *Handler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Apply discount if coupon provided.
-	if couponID := r.FormValue("discounts[0][coupon]"); couponID != "" {
-		coup, ok := h.store.Coupons.Get(couponID)
-		if !ok {
-			stripeError(w, http.StatusBadRequest, "invalid_request_error", "resource_missing", "No such coupon: "+couponID)
-			return
-		}
+	if couponID != "" {
 		coup.TimesRedeemed++
 		h.store.Coupons.Set(couponID, coup)
 
@@ -353,7 +351,6 @@ func (h *Handler) CreateInvoiceItem(w http.ResponseWriter, r *http.Request) {
 		addItemLine(&inv, ii)
 		h.recomputeInvoice(&inv)
 		h.store.Invoices.Set(inv.ID, inv)
-		h.emitEvent("invoice.updated", mapFromJSON(inv))
 	}
 	twincore.JSON(w, http.StatusOK, ii)
 }
@@ -461,7 +458,6 @@ func (h *Handler) DeleteInvoiceItem(w http.ResponseWriter, r *http.Request) {
 			removeItemLine(&inv, id)
 			h.recomputeInvoice(&inv)
 			h.store.Invoices.Set(inv.ID, inv)
-			h.emitEvent("invoice.updated", mapFromJSON(inv))
 		}
 	}
 	h.store.InvoiceItems.Delete(id)
