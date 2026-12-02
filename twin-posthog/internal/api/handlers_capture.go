@@ -35,9 +35,10 @@ type batchRequest struct {
 
 // decideRequest represents a PostHog /decide request body.
 type decideRequest struct {
-	APIKey     string `json:"api_key"`
-	DistinctID string `json:"distinct_id"`
-	Token      string `json:"token"`
+	APIKey           string         `json:"api_key"`
+	DistinctID       string         `json:"distinct_id"`
+	Token            string         `json:"token"`
+	PersonProperties map[string]any `json:"person_properties"`
 }
 
 // resolveAPIKey returns the project key for a request, checking every place
@@ -265,8 +266,10 @@ func (h *Handler) BatchCapture(w http.ResponseWriter, r *http.Request) {
 	ingestOK(w)
 }
 
-// Decide handles POST /decide/?v=3 (feature flag evaluation).
+// Decide handles POST /decide/ (feature flag evaluation, the legacy shape).
 // Requires a project key, sent as api_key or token; answers 401 without one.
+// It answers {featureFlags, featureFlagPayloads, errorsWhileComputingFlags,
+// requestId, evaluatedAt} from the evaluation /flags uses (ph-br-005, D9).
 func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 	// Same body handling as /capture and /flags: posthog-js sends /decide
 	// form-wrapped and compressed too, and a plain json.Decoder would 400 those
@@ -301,34 +304,20 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flags := h.store.GetFeatureFlags()
-
-	// Build feature flag response
-	featureFlags := make(map[string]any, len(flags))
-	featureFlagPayloads := make(map[string]any, len(flags))
-
-	for key, flag := range flags {
-		if flag.Enabled {
-			if flag.Variant != "" {
-				featureFlags[key] = flag.Variant
-			} else {
-				featureFlags[key] = true
-			}
-		} else {
-			featureFlags[key] = false
-		}
-		if flag.Payload != "" {
-			featureFlagPayloads[key] = flag.Payload
-		} else {
-			featureFlagPayloads[key] = nil
-		}
-	}
+	// The legacy shape comes from the same evaluation as /flags (ph-br-005),
+	// so a condition set, a rollout or a variant decides here exactly as it
+	// does there. A request with no distinct_id evaluates for the empty id:
+	// whether /decide answers 400 for it as /flags does was not observed
+	// (INFERENCE).
+	results := evaluateFlags(h.store.GetFeatureFlags(), req.DistinctID, req.PersonProperties)
+	featureFlags, featureFlagPayloads := legacyFlags(results)
 
 	twincore.JSON(w, http.StatusOK, map[string]any{
 		"featureFlags":              featureFlags,
 		"featureFlagPayloads":       featureFlagPayloads,
 		"errorsWhileComputingFlags": false,
-		"requestId":                 h.store.Events.NextID(),
+		"requestId":                 requestUUID(h.store.Events.NextID()),
+		"evaluatedAt":               h.store.Clock.Now().UnixMilli(),
 		"quotaLimited":              []string{},
 	})
 }
