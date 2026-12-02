@@ -94,12 +94,14 @@
     {
       "route": "response objects, properties the handlers do not set",
       "stripe": "Returns every documented property, including non-nullable scalars such as a subscription's currency and start_date and an invoice's attempted",
-      "app_emulator": "Fills unset nullable fields with null, string maps with {}, non-nullable arrays with [] and customer invoice_settings, from the pinned latest/openapi.spec3.json schemas; returns [] for a non-nullable array or a list's data even when a handler wrote null; omits the non-nullable scalars and the includable fields the handlers do not set (a customer's, and a Checkout Session's total_details.breakdown); of the hashes named after an object's type values (a payment method's card, sepa_debit and the rest), fills only the one its type names: another type's non-nullable hash is omitted and a nullable one is null; returns a created payment method's billing_details.address as null, where Stripe returns an object of nulls",
+      "app_emulator": "Fills unset nullable fields with null, string maps with {}, non-nullable arrays with [] and customer invoice_settings, from the pinned latest/openapi.spec3.json schemas; returns [] for a non-nullable array or a list's data even when a handler wrote null; omits the non-nullable scalars and the includable fields the handlers do not set (a customer's, and a Checkout Session's total_details.breakdown); of the hashes named after an object's type values (a payment method's card, sepa_debit and the rest), fills only the one its type names: another type's non-nullable hash is omitted and a nullable one is null; returns the spec-nullable properties Stripe returns unset as [] or an object of nulls (an invoice's total_discount_amounts and total_taxes, billing_details.address) that way",
       "reason": "Their values are not modelled, and inventing them would be a guess",
       "quirk_ids": [
         "null-001",
         "null-002",
-        "crud-007"
+        "null-003",
+        "crud-007",
+        "crud-026"
       ]
     },
     {

@@ -52,6 +52,21 @@ var includable = map[string][]string{
 	"payment_pages_checkout_session_total_details": {"breakdown"},
 }
 
+// emptyWhenUnset are properties the spec marks nullable that Stripe returns
+// unset as [] or as an object of nulls, never null. The nullable flag alone
+// does not say which, so each comes from a sandbox capture at dahlia:
+//   - an invoice's total_discount_amounts and total_taxes are [] on an invoice
+//     with no items (quirk null-002, capture null-001-2026-12-01);
+//   - billing_details.address has six null parts when no address was collected,
+//     on a payment method and a confirmation token preview (quirk null-003,
+//     capture pm-type-hashes-2026-12-01).
+//
+// They are filled as [] or an empty object, also when a handler wrote null.
+var emptyWhenUnset = map[string][]string{
+	"billing_details": {"address"},
+	"invoice":         {"total_discount_amounts", "total_taxes"},
+}
+
 const specID = "openapi-latest-2026-08-26.dahlia"
 
 type schema struct {
@@ -158,6 +173,10 @@ func fillable(name string) bool {
 func props(name string) []prop {
 	s := schemas[name]
 	skip := map[string]bool{"id": true, "object": true}
+	emptyUnset := map[string]bool{}
+	for _, n := range emptyWhenUnset[name] {
+		emptyUnset[n] = true
+	}
 	for _, n := range includable[name] {
 		skip[n] = true
 	}
@@ -187,6 +206,10 @@ func props(name string) []prop {
 			pr.nested = embedded(p.Items)
 		}
 		switch {
+		case emptyUnset[k] && p.Type == "array":
+			pr.fill = fillEmptyArray
+		case emptyUnset[k] && pr.nested != "" && fillable(pr.nested):
+			pr.fill = fillEmptyObject
 		case p.Nullable:
 			pr.fill = fillNull
 		case typeHash[k]:

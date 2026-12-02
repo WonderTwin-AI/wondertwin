@@ -85,9 +85,13 @@ func fillObject(m map[string]any, schema string) {
 	for _, p := range props {
 		known[p.name] = p.nested
 		if v, present := m[p.name]; present {
-			// Stripe never returns null for a non-nullable array.
+			// Stripe never returns null for a non-nullable array, or for
+			// a property it returns unset as an empty object.
 			if v == nil && p.fill == fillEmptyArray {
 				m[p.name] = []any{}
+			}
+			if v == nil && p.fill == fillEmptyObject {
+				m[p.name] = map[string]any{}
 			}
 			continue
 		}
