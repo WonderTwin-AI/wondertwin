@@ -77,6 +77,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Patch("/{flag_id}/", h.UpdateFeatureFlag)
 		r.Delete("/{flag_id}", h.DeleteFeatureFlag)
 		r.Delete("/{flag_id}/", h.DeleteFeatureFlag)
+		r.Get("/{flag_id}/remote_config", h.FlagRemoteConfig)
+		r.Get("/{flag_id}/remote_config/", h.FlagRemoteConfig)
 	})
 
 	// Browser SDK remote config, served from the ingestion host.

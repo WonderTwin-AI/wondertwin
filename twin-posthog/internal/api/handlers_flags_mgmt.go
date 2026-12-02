@@ -129,6 +129,9 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 		Archived bool           `json:"archived"`
 		Tags     []string       `json:"tags"`
 		Filters  map[string]any `json:"filters"`
+
+		RemoteConfiguration bool `json:"is_remote_configuration"`
+		EncryptedPayloads   bool `json:"has_encrypted_payloads"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		// INFERENCE: the vendor's answer to a body that is not a JSON object
@@ -167,6 +170,9 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 		Tags:      req.Tags,
 		Filters:   filters,
 		CreatedBy: flagCreator(),
+
+		RemoteConfiguration: req.RemoteConfiguration,
+		EncryptedPayloads:   req.EncryptedPayloads,
 	})
 	if err != nil {
 		flagValidationError(w, "unique", "There is already a feature flag with this key.", "key")
@@ -235,8 +241,8 @@ func flagRecord(flag store.FeatureFlag) map[string]any {
 		"analytics_dashboards":         []any{},
 		"has_enriched_analytics":       false,
 		"user_access_level":            "manager",
-		"is_remote_configuration":      false,
-		"has_encrypted_payloads":       false,
+		"is_remote_configuration":      flag.RemoteConfiguration,
+		"has_encrypted_payloads":       flag.EncryptedPayloads,
 		"status":                       flagStatus(flag),
 		"evaluation_runtime":           nil,
 		"bucketing_identifier":         nil,
@@ -256,6 +262,9 @@ type flagWrite struct {
 	Tags     *[]string      `json:"tags"`
 	Filters  map[string]any `json:"filters"`
 	Deleted  *bool          `json:"deleted"`
+
+	RemoteConfiguration *bool `json:"is_remote_configuration"`
+	EncryptedPayloads   *bool `json:"has_encrypted_payloads"`
 }
 
 // updateFlag is the shared body of PUT and PATCH on a flag. The id is the
@@ -294,6 +303,7 @@ func (h *Handler) updateFlag(w http.ResponseWriter, r *http.Request, replace boo
 			// PUT replaces every writable field; one left out takes the
 			// creation default (INFERENCE, as for creation).
 			f.Name, f.Enabled, f.Archived, f.Tags = "", true, false, []string{}
+			f.RemoteConfiguration, f.EncryptedPayloads = false, false
 			f.Filters = map[string]any{"groups": []any{map[string]any{"properties": []any{}}}}
 		}
 		if req.Key != nil {
@@ -316,6 +326,12 @@ func (h *Handler) updateFlag(w http.ResponseWriter, r *http.Request, replace boo
 		}
 		if req.Deleted != nil {
 			f.Deleted = *req.Deleted
+		}
+		if req.RemoteConfiguration != nil {
+			f.RemoteConfiguration = *req.RemoteConfiguration
+		}
+		if req.EncryptedPayloads != nil {
+			f.EncryptedPayloads = *req.EncryptedPayloads
 		}
 	})
 	switch {
@@ -356,4 +372,41 @@ func (h *Handler) ListEarlyAccessFeatures(w http.ResponseWriter, r *http.Request
 	twincore.JSON(w, http.StatusOK, map[string]any{
 		"earlyAccessFeatures": []any{},
 	})
+}
+
+// FlagRemoteConfig handles GET /api/projects/{project_id}/feature_flags/{id}/remote_config/.
+// An ordinary flag answers 404 (ph-br-009, observed 2026-11-16). A flag marked
+// is_remote_configuration answers 200 with its payload for the "true" key,
+// decoded from JSON when it is a string. INFERENCE: the vendor's body for a
+// remote configuration flag was not observed, nor was a flag with no payload,
+// which answers 200 null here. The emulator does not encrypt, so a flag with
+// encrypted payloads answers the payload as stored.
+func (h *Handler) FlagRemoteConfig(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "flag_id"))
+	if err != nil {
+		flagNotFound(w)
+		return
+	}
+	flag, ok := h.store.FlagByID(id)
+	if !ok || flag.Deleted || !flag.RemoteConfiguration {
+		flagNotFound(w)
+		return
+	}
+	var payload any
+	if payloads, ok := flag.Filters["payloads"].(map[string]any); ok {
+		payload = payloads["true"]
+	}
+	if text, ok := payload.(string); ok {
+		var decoded any
+		if json.Unmarshal([]byte(text), &decoded) == nil {
+			payload = decoded
+		}
+	}
+	if payload == nil {
+		// twincore.JSON writes no body for nil; the answer here is a JSON null.
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("null\n"))
+		return
+	}
+	twincore.JSON(w, http.StatusOK, payload)
 }
