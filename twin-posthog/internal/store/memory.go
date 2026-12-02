@@ -75,15 +75,6 @@ func (s *MemoryStore) SetFeatureFlag(flag FeatureFlag) {
 	s.FeatureFlags[flag.Key] = flag
 }
 
-// DeleteFeatureFlag removes a feature flag by key. It is a hard delete for the
-// admin plane; the Management API soft-deletes through UpdateFlag (PATCH
-// deleted true).
-func (s *MemoryStore) DeleteFeatureFlag(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.FeatureFlags, key)
-}
-
 // SetFeatureFlags replaces all feature flags, giving each without an id the
 // next one. The id counter keeps rising across a replacement, so an id is
 // never reused until Reset.
