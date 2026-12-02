@@ -124,6 +124,22 @@ def _(c):
     assert c.get_feature_flag("smoke-split", "u7") == "only", c.get_feature_flag("smoke-split", "u7")
 
 
+# The emulator's own seed call: one POST /admin/seed sets up flags and early
+# access features without the Management routes.
+@case("seed through /admin/seed")
+def _(c):
+    requests.post(BASE + "/admin/seed", timeout=10, json={
+        "feature_flags": [{"key": "seeded-split", "enabled": True, "filters": {
+            "groups": [{"properties": [], "rollout_percentage": 100}],
+            "multivariate": {"variants": [{"key": "only", "rollout_percentage": 100}]}}}],
+        "early_access_features": [{"name": "Seeded", "stage": "beta", "flag_key": "seeded-split"}],
+    }).raise_for_status()
+    got = c.get_feature_flag("seeded-split", "u9")
+    assert got == "only", got
+    listed = requests.get(BASE + "/api/early_access_features/?token=" + KEY, timeout=10).json()
+    assert [f["name"] for f in listed["earlyAccessFeatures"]] == ["Seeded"], listed
+
+
 # Local flag evaluation: the SDK polls GET /flags/definitions with a personal
 # API key and decides on its own. Only-evaluate-locally never falls back to
 # POST /flags, so a pass means the definitions alone were enough.

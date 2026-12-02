@@ -249,6 +249,39 @@ func main() {
 		return nil
 	})
 
+	// The emulator's own seed call: one POST /admin/seed sets up flags and
+	// early access features without the Management routes.
+	check("seed through /admin/seed", func(c posthog.Client) error {
+		body := `{"feature_flags":[{"key":"seeded-split","enabled":true,"filters":{"groups":[{"properties":[],"rollout_percentage":100}],"multivariate":{"variants":[{"key":"only","rollout_percentage":100}]}}}],"early_access_features":[{"name":"Seeded","stage":"beta","flag_key":"seeded-split"}]}`
+		resp, err := http.Post(base+"/admin/seed", "application/json", strings.NewReader(body))
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("seed: status %d", resp.StatusCode)
+		}
+		got, err := c.GetFeatureFlag(posthog.FeatureFlagPayload{Key: "seeded-split", DistinctId: "u9"})
+		if err != nil {
+			return err
+		}
+		if got != "only" {
+			return fmt.Errorf("seeded-split = %v, want only", got)
+		}
+		var listed struct {
+			Features []struct {
+				Name string `json:"name"`
+			} `json:"earlyAccessFeatures"`
+		}
+		if err := admin("GET", "/api/early_access_features/?token=phc_smoke", &listed); err != nil {
+			return err
+		}
+		if len(listed.Features) != 1 || listed.Features[0].Name != "Seeded" {
+			return fmt.Errorf("want the seeded early access feature, got %+v", listed.Features)
+		}
+		return nil
+	})
+
 	// Local flag evaluation: the SDK polls GET /flags/definitions with a secret
 	// key and decides on its own. OnlyEvaluateLocally never falls back to
 	// POST /flags, so a pass means the definitions alone were enough. Flags are

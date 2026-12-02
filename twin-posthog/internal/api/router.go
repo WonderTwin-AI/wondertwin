@@ -99,6 +99,7 @@ func (h *Handler) Routes(r chi.Router) {
 
 	// Admin extras (no auth required)
 	r.Get("/admin/events", h.AdminListEvents)
+	r.Post("/admin/seed", h.AdminSeed)
 	r.Post("/admin/feature-flags", h.AdminSetFeatureFlags)
 	r.Get("/admin/feature-flags", h.AdminGetFeatureFlags)
 	r.Get("/admin/persons", h.AdminListPersons)
