@@ -1,0 +1,9 @@
+{
+  "name": "posthog-sdk-smoke-node",
+  "private": true,
+  "type": "module",
+  "description": "Test-only: drives posthog-node against the PostHog app emulator. Installed into scratch space by ../run.sh, never into the tree.",
+  "dependencies": {
+    "posthog-node": "6.3.0"
+  }
+}
