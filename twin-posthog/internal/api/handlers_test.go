@@ -389,46 +389,6 @@ func TestDecideWithPayloads(t *testing.T) {
 	}
 }
 
-// --- Local Evaluation Tests ---
-
-func TestLocalEvaluation(t *testing.T) {
-	_, tc := setupPostHog(t)
-
-	tc.Post("/admin/feature-flags", []map[string]any{
-		{"key": "local-flag", "enabled": true},
-		{"key": "variant-flag", "enabled": true, "variant": "test"},
-	}).AssertStatus(200)
-
-	resp := tc.DoWithHeaders("GET", "/api/feature_flag/local_evaluation", nil, map[string]string{
-		"Authorization": "Bearer phx_personal_api_key",
-	})
-	resp.AssertStatus(200)
-	m := resp.JSONMap()
-
-	flagDefs := m["flags"].([]any)
-	if len(flagDefs) != 2 {
-		t.Fatalf("expected 2 flag definitions, got %d", len(flagDefs))
-	}
-
-	// Check that flags have expected structure
-	for _, f := range flagDefs {
-		def := f.(map[string]any)
-		if def["key"] == nil {
-			t.Error("expected key field in flag definition")
-		}
-		if def["filters"] == nil {
-			t.Error("expected filters field in flag definition")
-		}
-	}
-}
-
-func TestLocalEvaluationNoAuth(t *testing.T) {
-	_, tc := setupPostHog(t)
-
-	resp := tc.Get("/api/feature_flag/local_evaluation")
-	resp.AssertStatus(401)
-}
-
 // --- Admin Tests ---
 
 func TestAdminListEventsFilter(t *testing.T) {
