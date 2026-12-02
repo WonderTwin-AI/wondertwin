@@ -365,13 +365,54 @@ func (h *Handler) DeleteFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusMethodNotAllowed)
 }
 
-// ListEarlyAccessFeatures handles GET /api/early_access_features/
+// ListEarlyAccessFeatures handles GET /api/early_access_features/?token=, the
+// public list posthog-js reads (D7, ph-br-012). With a token it answers 200
+// {earlyAccessFeatures: [...]}, observed empty for a project with none
+// (obs-007, 2026-11-16). The emulator lists every feature the store holds in
+// id order, each with the catalog's fields and a minimal view of the flag it
+// is attached to.
+//
+// INFERENCE, not observed: the body of a non-empty list (the fields follow
+// the OpenAPI EarlyAccessFeature schema, not a captured public response),
+// whether the vendor hides draft or archived features, and the answer to a
+// missing token. A missing token answers the project key error the capture
+// routes use. The token is not checked against a project; any non-empty
+// token is accepted, as on the other routes.
 func (h *Handler) ListEarlyAccessFeatures(w http.ResponseWriter, r *http.Request) {
-	// Early access features are flags with a specific convention
-	// Return empty list for now — features are managed through flags
-	twincore.JSON(w, http.StatusOK, map[string]any{
-		"earlyAccessFeatures": []any{},
-	})
+	if r.URL.Query().Get("token") == "" {
+		noKeyError(w)
+		return
+	}
+	flags := h.store.GetFeatureFlags()
+	features := h.store.ListEarlyAccessFeatures()
+	out := make([]map[string]any, 0, len(features))
+	for _, f := range features {
+		flag := map[string]any{"key": f.FlagKey}
+		if fl, ok := flags[f.FlagKey]; ok {
+			flag = map[string]any{
+				"id":      fl.ID,
+				"key":     fl.Key,
+				"name":    fl.Name,
+				"active":  fl.Enabled,
+				"deleted": fl.Deleted,
+			}
+		}
+		payload := f.Payload
+		if payload == nil {
+			payload = map[string]any{}
+		}
+		out = append(out, map[string]any{
+			"id":                f.ID,
+			"name":              f.Name,
+			"description":       f.Description,
+			"stage":             f.Stage,
+			"documentation_url": f.DocumentationURL,
+			"feature_flag":      flag,
+			"payload":           payload,
+			"created_at":        f.CreatedAt,
+		})
+	}
+	twincore.JSON(w, http.StatusOK, map[string]any{"earlyAccessFeatures": out})
 }
 
 // FlagRemoteConfig handles GET /api/projects/{project_id}/feature_flags/{id}/remote_config/.
