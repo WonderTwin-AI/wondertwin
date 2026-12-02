@@ -329,7 +329,7 @@ func (h *Handler) storeEvent(req captureRequest, token string) {
 
 	ts := req.Timestamp
 	if ts == "" {
-		ts = now.Format(time.RFC3339)
+		ts = now.UTC().Format(time.RFC3339)
 	}
 
 	id := req.UUID
@@ -368,7 +368,7 @@ func (h *Handler) storeEvent(req captureRequest, token string) {
 		Properties: props,
 		Timestamp:  ts,
 		Token:      token,
-		ReceivedAt: now.Format(time.RFC3339),
+		ReceivedAt: now.UTC().Format(time.RFC3339),
 	}
 
 	h.store.Events.Set(id, evt)
@@ -642,7 +642,7 @@ func (h *Handler) AdminSeed(w http.ResponseWriter, r *http.Request) {
 	}
 	var features []store.EarlyAccessFeature
 	if req.EarlyAccessFeature != nil {
-		now := h.store.Clock.Now().Format(time.RFC3339)
+		now := h.store.Clock.Now().UTC().Format(time.RFC3339)
 		supplied := map[string]bool{}
 		for _, f := range *req.EarlyAccessFeature {
 			supplied[f.ID] = true

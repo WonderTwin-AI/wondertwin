@@ -147,7 +147,7 @@ func (s *MemoryStore) CreateFlag(flag FeatureFlag) (FeatureFlag, error) {
 	if prev, ok := s.FeatureFlags[flag.Key]; ok && !prev.Deleted {
 		return FeatureFlag{}, ErrFlagKeyTaken
 	}
-	now := s.Clock.Now().Format(time.RFC3339)
+	now := s.Clock.Now().UTC().Format(time.RFC3339)
 	flag.ID = s.nextFlagIDLocked()
 	flag.Deleted = false
 	if flag.Version == 0 {
@@ -193,7 +193,7 @@ func (s *MemoryStore) UpdateFlag(id int, change func(*FeatureFlag)) (FeatureFlag
 		delete(s.FeatureFlags, oldKey)
 	}
 	flag.Version = kept.Version + 1
-	flag.UpdatedAt = s.Clock.Now().Format(time.RFC3339)
+	flag.UpdatedAt = s.Clock.Now().UTC().Format(time.RFC3339)
 	s.FeatureFlags[flag.Key] = flag
 	return flag, nil
 }
@@ -236,7 +236,7 @@ func (s *MemoryStore) SoftDeleteFlag(id int) (FeatureFlag, bool) {
 	for k, f := range s.FeatureFlags {
 		if f.ID == id {
 			f.Deleted = true
-			f.UpdatedAt = s.Clock.Now().Format(time.RFC3339)
+			f.UpdatedAt = s.Clock.Now().UTC().Format(time.RFC3339)
 			s.FeatureFlags[k] = f
 			return f, true
 		}
