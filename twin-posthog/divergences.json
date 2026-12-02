@@ -126,7 +126,7 @@
     {
       "route": "event timestamps",
       "posthog": "Not observed. The shipped-build probe expected a UTC timestamp for an event sent without one",
-      "app_emulator": "Keeps a timestamp the client sends exactly as sent, else uses the emulator clock formatted RFC 3339 in UTC (a trailing Z), whatever zone the host is in. received_at, a person's created_at and a flag's created_at and updated_at use the same format",
+      "app_emulator": "Keeps a timestamp the client sends exactly as sent, else uses the emulator clock formatted RFC 3339 in UTC (a trailing Z), whatever zone the host is in. received_at and a flag's created_at and updated_at use the same format; a person's created_at is the timestamp of the $identify event that created it",
       "reason": "The emulator clock is deterministic and pinned by /admin/time; formatting in UTC keeps /admin output the same on every machine. Whether PostHog writes Z or +00:00 was not observed",
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; research shipped-build-probe D12; audit finding 2 (2026-12-02); no quirk covers the timestamp format"
     },
