@@ -357,6 +357,9 @@ func (h *Handler) storeEvent(req captureRequest, token string) {
 		props["$set"] = set
 	}
 
+	if props == nil {
+		props = map[string]any{}
+	}
 	evt := store.StoredEvent{
 		UUID:       id,
 		Event:      req.Event,
@@ -396,37 +399,82 @@ func (h *Handler) processIdentify(req captureRequest, ts string) {
 		props[k] = v
 	}
 
-	// Check if person already exists and merge
-	existing := h.store.Persons.Filter(func(_ string, p store.Person) bool {
-		return p.DistinctID == req.DistinctID
+	// Check if person already exists and merge. Any id that resolves to the
+	// person finds it, so an identify after an alias updates the same person.
+	ids, existing := h.store.Persons.FilterWithIDs(func(_ string, p store.Person) bool {
+		return p.HasID(req.DistinctID)
 	})
 
 	if len(existing) > 0 {
-		// Merge with existing properties
 		for k, v := range existing[0].Properties {
 			if _, exists := props[k]; !exists {
 				props[k] = v
 			}
 		}
-		// Find and update the existing record
-		ids, _ := h.store.Persons.FilterWithIDs(func(_ string, p store.Person) bool {
-			return p.DistinctID == req.DistinctID
+		h.store.Persons.Set(ids[0], store.Person{
+			DistinctID:  existing[0].DistinctID,
+			DistinctIDs: existing[0].IDs(),
+			Properties:  props,
+			CreatedAt:   existing[0].CreatedAt,
 		})
-		if len(ids) > 0 {
-			h.store.Persons.Set(ids[0], store.Person{
-				DistinctID: req.DistinctID,
-				Properties: props,
-				CreatedAt:  existing[0].CreatedAt,
-			})
-			return
-		}
+	} else {
+		id := h.store.Persons.NextID()
+		h.store.Persons.Set(id, store.Person{
+			DistinctID:  req.DistinctID,
+			DistinctIDs: []string{req.DistinctID},
+			Properties:  props,
+			CreatedAt:   ts,
+		})
 	}
 
-	id := h.store.Persons.NextID()
-	h.store.Persons.Set(id, store.Person{
-		DistinctID: req.DistinctID,
-		Properties: props,
-		CreatedAt:  ts,
+	// posthog-js sends the anonymous id it used before login; identify joins
+	// it to the person.
+	if anon, _ := req.Properties["$anon_distinct_id"].(string); anon != "" {
+		h.joinDistinctID(req.DistinctID, anon)
+	}
+}
+
+// joinDistinctID makes other resolve to the person that primary resolves to.
+// When other already belongs to a different person, that person's ids and
+// properties are folded in (the surviving person's own properties win) and
+// its record is removed. A primary with no person is left alone: an alias
+// does not create one. INFERENCE: the vendor merges persons on identify and
+// alias; the emulator does the same for ids and properties only.
+func (h *Handler) joinDistinctID(primary, other string) {
+	pids, owners := h.store.Persons.FilterWithIDs(func(_ string, p store.Person) bool {
+		return p.HasID(primary)
+	})
+	if len(owners) == 0 {
+		return
+	}
+	keep := owners[0]
+	if keep.HasID(other) {
+		return
+	}
+	merged := append([]string{}, keep.IDs()...)
+	props := make(map[string]any, len(keep.Properties))
+	for k, v := range keep.Properties {
+		props[k] = v
+	}
+	oids, others := h.store.Persons.FilterWithIDs(func(_ string, p store.Person) bool {
+		return p.HasID(other)
+	})
+	if len(others) > 0 {
+		merged = append(merged, others[0].IDs()...)
+		for k, v := range others[0].Properties {
+			if _, ok := props[k]; !ok {
+				props[k] = v
+			}
+		}
+		h.store.Persons.Delete(oids[0])
+	} else {
+		merged = append(merged, other)
+	}
+	h.store.Persons.Set(pids[0], store.Person{
+		DistinctID:  keep.DistinctID,
+		DistinctIDs: merged,
+		Properties:  props,
+		CreatedAt:   keep.CreatedAt,
 	})
 }
 
@@ -448,6 +496,7 @@ func (h *Handler) processAlias(req captureRequest, ts string) {
 		DistinctID: req.DistinctID,
 		CreatedAt:  ts,
 	})
+	h.joinDistinctID(req.DistinctID, alias)
 }
 
 // processGroupIdentify upserts a Group from a $groupidentify event.
@@ -508,7 +557,7 @@ func (h *Handler) AdminListEvents(w http.ResponseWriter, r *http.Request) {
 	events := h.store.Events.List()
 
 	if eventFilter != "" || distinctIDFilter != "" {
-		var filtered []store.StoredEvent
+		filtered := []store.StoredEvent{}
 		for _, evt := range events {
 			if eventFilter != "" && evt.Event != eventFilter {
 				continue
@@ -549,16 +598,16 @@ func (h *Handler) AdminGetFeatureFlags(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminListPersons handles GET /admin/persons
-// Supports ?distinct_id={id} query parameter.
+// Supports ?distinct_id={id}, which matches any id that resolves to the person.
 func (h *Handler) AdminListPersons(w http.ResponseWriter, r *http.Request) {
 	distinctIDFilter := r.URL.Query().Get("distinct_id")
 
 	persons := h.store.Persons.List()
 
 	if distinctIDFilter != "" {
-		var filtered []store.Person
+		filtered := []store.Person{}
 		for _, p := range persons {
-			if p.DistinctID == distinctIDFilter {
+			if p.HasID(distinctIDFilter) {
 				filtered = append(filtered, p)
 			}
 		}
@@ -582,16 +631,17 @@ func (h *Handler) AdminListAliases(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminListGroups handles GET /admin/groups
-// Supports ?type={groupType} query parameter.
+// Supports ?type={groupType} and ?key={groupKey} query parameters.
 func (h *Handler) AdminListGroups(w http.ResponseWriter, r *http.Request) {
 	typeFilter := r.URL.Query().Get("type")
+	keyFilter := r.URL.Query().Get("key")
 
 	groups := h.store.Groups.List()
 
-	if typeFilter != "" {
-		var filtered []store.Group
+	if typeFilter != "" || keyFilter != "" {
+		filtered := []store.Group{}
 		for _, g := range groups {
-			if g.Type == typeFilter {
+			if (typeFilter == "" || g.Type == typeFilter) && (keyFilter == "" || g.Key == keyFilter) {
 				filtered = append(filtered, g)
 			}
 		}

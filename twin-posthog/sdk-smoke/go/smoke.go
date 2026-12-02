@@ -197,6 +197,50 @@ func main() {
 		return nil
 	})
 
+	check("inspect person ids and groups", func(c posthog.Client) error {
+		if err := c.Enqueue(posthog.Identify{DistinctId: "u8", Properties: posthog.NewProperties().Set("plan", "pro")}); err != nil {
+			return err
+		}
+		// The alias joins an existing person, so the identify must land first:
+		// close this client to flush it, then send the rest on a second one.
+		_ = c.Close()
+		var errs []error
+		c2 := newClient(&errs, nil)
+		if err := c2.Enqueue(posthog.Alias{DistinctId: "u8", Alias: "u8-old"}); err != nil {
+			return err
+		}
+		if err := c2.Enqueue(posthog.GroupIdentify{Type: "org", Key: "acme", Properties: posthog.NewProperties().Set("name", "Acme")}); err != nil {
+			return err
+		}
+		_ = c2.Close()
+		if len(errs) > 0 {
+			return errs[0]
+		}
+		var persons struct {
+			Persons []struct {
+				DistinctIDs []string `json:"distinct_ids"`
+			} `json:"persons"`
+		}
+		if err := admin("GET", "/admin/persons?distinct_id=u8-old", &persons); err != nil {
+			return err
+		}
+		if len(persons.Persons) != 1 || len(persons.Persons[0].DistinctIDs) != 2 {
+			return fmt.Errorf("want one person holding u8 and u8-old, got %+v", persons.Persons)
+		}
+		var groups struct {
+			Groups []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"groups"`
+		}
+		if err := admin("GET", "/admin/groups?type=org&key=acme", &groups); err != nil {
+			return err
+		}
+		if len(groups.Groups) != 1 || groups.Groups[0].Properties["name"] != "Acme" {
+			return fmt.Errorf("want group org/acme named Acme, got %+v", groups.Groups)
+		}
+		return nil
+	})
+
 	// Capture v1 is opt-in (POST /i/v1/analytics/events, Bearer auth, four
 	// PostHog-* headers). The same event must read back as on the legacy route.
 	for _, mode := range []struct {
