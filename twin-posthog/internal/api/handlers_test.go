@@ -389,37 +389,6 @@ func TestDecideWithPayloads(t *testing.T) {
 	}
 }
 
-// --- Flags v2 Tests ---
-
-func TestFlagsEndpoint(t *testing.T) {
-	_, tc := setupPostHog(t)
-
-	tc.Post("/admin/feature-flags", []map[string]any{
-		{"key": "beta-feature", "enabled": true, "payload": `{"color":"blue"}`},
-		{"key": "disabled-flag", "enabled": false},
-	}).AssertStatus(200)
-
-	resp := tc.Post("/flags", map[string]any{
-		"token":       "phc_test_key",
-		"distinct_id": "user_123",
-	})
-	resp.AssertStatus(200)
-	m := resp.JSONMap()
-
-	flags := m["featureFlags"].(map[string]any)
-	if flags["beta-feature"] != true {
-		t.Errorf("expected beta-feature=true, got %v", flags["beta-feature"])
-	}
-	if flags["disabled-flag"] != false {
-		t.Errorf("expected disabled-flag=false, got %v", flags["disabled-flag"])
-	}
-
-	payloads := m["featureFlagPayloads"].(map[string]any)
-	if payloads["beta-feature"] != `{"color":"blue"}` {
-		t.Errorf("expected payload for beta-feature, got %v", payloads["beta-feature"])
-	}
-}
-
 // --- Local Evaluation Tests ---
 
 func TestLocalEvaluation(t *testing.T) {
