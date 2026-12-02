@@ -2,10 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
+	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
 )
 
 // asJSON round-trips a value through JSON, so a test sees what a client
@@ -167,6 +171,61 @@ func TestEvaluationResults(t *testing.T) {
 		got := asJSON(t, evaluateFlag(f, "u", nil).v2())
 		if got["enabled"] != true || got["variant"] != "blue" || got["metadata"].(map[string]any)["payload"] != `{"c":1}` {
 			t.Errorf("entry = %v", got)
+		}
+	})
+
+	t.Run("a flag created with empty filters matches no one, before and after a state round trip", func(t *testing.T) {
+		s := store.New()
+		twin := twincore.New(&twincore.Config{Name: "twin-posthog-test"})
+		NewHandler(s, twin.Middleware()).Routes(twin.Router)
+		srv := httptest.NewServer(twin.Router)
+		defer srv.Close()
+		resp, err := http.Post(srv.URL+"/api/projects/1/feature_flags/", "application/json", strings.NewReader(`{"key":"empty","filters":{}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create status %d, want 201", resp.StatusCode)
+		}
+		check := func(stage string, s *store.MemoryStore) {
+			f, ok := s.FlagByID(1)
+			if !ok {
+				t.Fatalf("%s: flag 1 missing", stage)
+			}
+			got := asJSON(t, evaluateFlag(f, "u", nil).v2())
+			if got["enabled"] != false || got["reason"].(map[string]any)["code"] != "no_condition_match" {
+				t.Errorf("%s: entry = %v, want disabled with no_condition_match", stage, got)
+			}
+		}
+		check("created", s)
+		raw, err := json.Marshal(s.Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded := store.New()
+		if err := loaded.LoadState(raw); err != nil {
+			t.Fatal(err)
+		}
+		check("reloaded", loaded)
+	})
+
+	t.Run("a seeded flag keeps its seeded evaluation after a state round trip", func(t *testing.T) {
+		s := store.New()
+		if err := s.LoadState([]byte(`{"feature_flags":{"seeded":{"key":"seeded","enabled":true,"variant":"blue"}}}`)); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(s.Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded := store.New()
+		if err := loaded.LoadState(raw); err != nil {
+			t.Fatal(err)
+		}
+		got := asJSON(t, evaluateFlag(loaded.GetFeatureFlags()["seeded"], "u", nil).v2())
+		if got["enabled"] != true || got["variant"] != "blue" {
+			t.Errorf("entry = %v, want enabled with variant blue", got)
 		}
 	})
 

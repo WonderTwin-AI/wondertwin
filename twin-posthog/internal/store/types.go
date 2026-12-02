@@ -1,6 +1,8 @@
 // Package store defines the PostHog twin's state types and in-memory store.
 package store
 
+import "encoding/json"
+
 // StoredEvent is an analytics event the emulator holds after capture. Token is
 // the project key the event arrived under; ReceivedAt is read from the
 // emulator clock, so it is deterministic when the clock is seeded.
@@ -20,9 +22,11 @@ type StoredEvent struct {
 // management record (record-type-catalog.json, FeatureFlag): a numeric ID,
 // Version, Filters, soft-delete and archive flags, and audit fields. They are
 // omitted from JSON when empty, so a flag seeded in the legacy shape reads
-// back as before. Filters is the JSON object exactly as the client sent it, so
-// keys the emulator does not model (super_groups, holdout_groups) and payloads
-// sent as objects or strings read back unchanged. Until the evaluation slices
+// back as before. An empty but present Filters is still written, so a flag
+// created with filters {} keeps them through a state save and load. Filters
+// is the JSON object exactly as the client sent it, so keys the emulator
+// does not model (super_groups, holdout_groups) and payloads sent as objects
+// or strings read back unchanged. Until the evaluation slices
 // read Filters, Enabled, Variant and Payload still decide an evaluation.
 type FeatureFlag struct {
 	Key     string `json:"key"`
@@ -40,6 +44,19 @@ type FeatureFlag struct {
 	CreatedBy map[string]any `json:"created_by,omitempty"`
 	CreatedAt string         `json:"created_at,omitempty"`
 	UpdatedAt string         `json:"updated_at,omitempty"`
+}
+
+// MarshalJSON writes Filters when it is present but empty, which omitempty
+// alone would drop, so absent and empty filters stay distinct.
+func (f FeatureFlag) MarshalJSON() ([]byte, error) {
+	type plain FeatureFlag
+	if f.Filters == nil || len(f.Filters) > 0 {
+		return json.Marshal(plain(f))
+	}
+	return json.Marshal(struct {
+		plain
+		Filters map[string]any `json:"filters"`
+	}{plain(f), f.Filters})
 }
 
 // FeatureFlagFilters is a flag's targeting: condition groups with rollout

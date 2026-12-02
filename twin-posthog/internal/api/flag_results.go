@@ -32,9 +32,11 @@ type flagResult struct {
 }
 
 // evaluateFlag evaluates one flag for a bucketing id and the user's person
-// properties. A flag with no filters was seeded through the admin plane with
-// only an enabled switch, a variant and a payload; it evaluates to that
-// (emulator behaviour, not the vendor's). Otherwise the condition sets decide
+// properties. A flag whose filters are absent (nil) was seeded through the
+// admin plane with only an enabled switch, a variant and a payload; it
+// evaluates to that, answered as a match of condition set 1 (INFERENCE:
+// emulator behaviour, not the vendor's). A flag whose filters are present but
+// hold no condition sets matches no one. Otherwise the condition sets decide
 // (evaluateConditions), and a matching set serves a variant when the flag is
 // multivariate: the set's own variant override when the flag has that
 // variant, else the variant the variant-salted hash picks (ph-br-006). The
@@ -51,7 +53,7 @@ func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]
 		res.Reason = flagReason{Code: reasonDisabled, Description: "Flag is disabled"}
 		return res
 	}
-	if len(flag.Filters) == 0 {
+	if flag.Filters == nil {
 		idx := 0
 		res.Enabled = true
 		res.Reason = flagReason{Code: reasonConditionMatch, ConditionIndex: &idx, Description: "Matched condition set 1"}
