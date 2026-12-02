@@ -76,7 +76,8 @@ func (s *MemoryStore) SetFeatureFlag(flag FeatureFlag) {
 }
 
 // DeleteFeatureFlag removes a feature flag by key. It is a hard delete for the
-// admin plane; the Management API soft-deletes through SoftDeleteFlag.
+// admin plane; the Management API soft-deletes through UpdateFlag (PATCH
+// deleted true).
 func (s *MemoryStore) DeleteFeatureFlag(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
