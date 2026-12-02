@@ -440,8 +440,13 @@ type InvoiceLine struct {
 	Type        string  `json:"type"` // subscription or invoiceitem
 	// InvoiceItem is the item an invoiceitem line bills, in the pre-basil
 	// shape the lines are served in.
-	InvoiceItem string       `json:"invoice_item,omitempty"`
-	Taxes       []InvoiceTax `json:"taxes,omitempty"`
+	InvoiceItem string `json:"invoice_item,omitempty"`
+	// Invoice, Subtotal and Livemode are on every line Stripe returns: the
+	// invoice's id, the line's amount before discounts and tax, and false.
+	Invoice  string       `json:"invoice,omitempty"`
+	Subtotal int64        `json:"subtotal"`
+	Livemode bool         `json:"livemode"`
+	Taxes    []InvoiceTax `json:"taxes,omitempty"`
 
 	// PriceTaxBehavior is the tax_behavior of the price a line bills, read by
 	// Stripe Tax ahead of Price; proration lines have no Price, so it is

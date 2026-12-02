@@ -385,6 +385,8 @@ func addItemLine(inv *store.Invoice, ii store.InvoiceItem) {
 		ID:          inv.ID + "_il_" + ii.ID,
 		Object:      "line_item",
 		Amount:      ii.Amount,
+		Subtotal:    ii.Amount,
+		Invoice:     inv.ID,
 		Currency:    ii.Currency,
 		Description: ii.Description,
 		Quantity:    ii.Quantity,
