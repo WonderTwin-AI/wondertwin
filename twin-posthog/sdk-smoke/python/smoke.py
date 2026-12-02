@@ -32,8 +32,10 @@ def admin(method, path):
 
 def client(errors, **extra):
     # sync_mode sends each call before it returns, so a failure surfaces here.
-    return Posthog(KEY, host=BASE, sync_mode=True, enable_local_evaluation=False,
-                   on_error=lambda e, batch: errors.append(str(e)), **extra)
+    opts = {"enable_local_evaluation": False}
+    opts.update(extra)
+    return Posthog(KEY, host=BASE, sync_mode=True,
+                   on_error=lambda e, batch: errors.append(str(e)), **opts)
 
 
 def case(name, **extra):
@@ -120,6 +122,21 @@ def _(c):
     assert c.get_feature_flag("smoke-on", "u7") is True, c.get_feature_flag("smoke-on", "u7")
     assert c.get_feature_flag("smoke-off", "u7") is False, c.get_feature_flag("smoke-off", "u7")
     assert c.get_feature_flag("smoke-split", "u7") == "only", c.get_feature_flag("smoke-split", "u7")
+
+
+# Local flag evaluation: the SDK polls GET /flags/definitions with a personal
+# API key and decides on its own. Only-evaluate-locally never falls back to
+# POST /flags, so a pass means the definitions alone were enough.
+def _local(c):
+    _seed_flags()
+    c.load_feature_flags()
+    for key, want in (("smoke-on", True), ("smoke-off", False), ("smoke-split", "only")):
+        got = c.get_feature_flag(key, "u7", only_evaluate_locally=True)
+        assert got == want, f"{key} = {got!r}, want {want!r}"
+
+
+case("local flag evaluation", enable_local_evaluation=True,
+     personal_api_key="phx_smoke", poll_interval=3600)(_local)
 
 
 for r in results:
