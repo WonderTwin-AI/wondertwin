@@ -10,7 +10,7 @@ type StoredEvent struct {
 	UUID       string         `json:"uuid"`
 	Event      string         `json:"event"`
 	DistinctID string         `json:"distinct_id"`
-	Properties map[string]any `json:"properties,omitempty"`
+	Properties map[string]any `json:"properties"`
 	Timestamp  string         `json:"timestamp"`
 	Token      string         `json:"token"`
 	ReceivedAt string         `json:"received_at"`
@@ -99,11 +99,34 @@ type FlagVariant struct {
 	RolloutPercentage float64 `json:"rollout_percentage"`
 }
 
-// Person represents an identified user with properties.
+// Person represents an identified user with properties. DistinctID is the
+// id the person was created under; DistinctIDs holds every id that resolves
+// to it, that one included, so an alias or an $anon_distinct_id merge shows
+// here. A person saved before DistinctIDs existed reads back with it empty:
+// use IDs.
 type Person struct {
-	DistinctID string         `json:"distinct_id"`
-	Properties map[string]any `json:"properties,omitempty"`
-	CreatedAt  string         `json:"created_at"`
+	DistinctID  string         `json:"distinct_id"`
+	DistinctIDs []string       `json:"distinct_ids"`
+	Properties  map[string]any `json:"properties"`
+	CreatedAt   string         `json:"created_at"`
+}
+
+// IDs returns every distinct id that resolves to the person.
+func (p Person) IDs() []string {
+	if len(p.DistinctIDs) > 0 {
+		return p.DistinctIDs
+	}
+	return []string{p.DistinctID}
+}
+
+// HasID reports whether id resolves to the person.
+func (p Person) HasID(id string) bool {
+	for _, d := range p.IDs() {
+		if d == id {
+			return true
+		}
+	}
+	return false
 }
 
 // AliasMapping links two distinct IDs.

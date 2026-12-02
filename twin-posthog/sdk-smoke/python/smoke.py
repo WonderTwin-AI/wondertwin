@@ -91,6 +91,17 @@ def _(c):
     assert len(got) == 1 and got[0]["alias"] == "u5-alias", got
 
 
+@case("inspect person ids and groups")
+def _(c):
+    c.capture("$identify", distinct_id="u8", properties={"$set": {"plan": "pro"}})
+    c.alias("u8", "u8-old")
+    c.group_identify("org", "acme", {"name": "Acme"})
+    persons = admin("GET", "/admin/persons?distinct_id=u8-old")["persons"]
+    assert len(persons) == 1 and persons[0]["distinct_ids"] == ["u8", "u8-old"], persons
+    groups = admin("GET", "/admin/groups?type=org&key=acme")["groups"]
+    assert len(groups) == 1 and groups[0]["properties"].get("name") == "Acme", groups
+
+
 # Capture v1 is opt-in (POST /i/v1/analytics/events, Bearer auth, four
 # PostHog-* headers). The same event must read back as on the legacy route.
 def _v1_view(c):
