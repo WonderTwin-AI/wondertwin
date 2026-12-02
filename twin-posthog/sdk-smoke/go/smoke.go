@@ -219,6 +219,35 @@ func main() {
 		})
 	}
 
+	// Remote flag evaluation: POST /flags/?v=2. Flags are created through the
+	// Management API, as a test would seed them, and evaluated by the SDK.
+	check("remote flag evaluation", func(c posthog.Client) error {
+		for _, body := range []string{
+			`{"key":"smoke-on","filters":{"groups":[{"properties":[],"rollout_percentage":100}]}}`,
+			`{"key":"smoke-off","filters":{"groups":[{"properties":[],"rollout_percentage":0}]}}`,
+			`{"key":"smoke-split","filters":{"groups":[{"properties":[],"rollout_percentage":100}],"multivariate":{"variants":[{"key":"only","rollout_percentage":100}]}}}`,
+		} {
+			resp, err := http.Post(base+"/api/projects/1/feature_flags/", "application/json", strings.NewReader(body))
+			if err != nil {
+				return err
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusCreated {
+				return fmt.Errorf("seed %s: status %d", body, resp.StatusCode)
+			}
+		}
+		for key, want := range map[string]any{"smoke-on": true, "smoke-off": false, "smoke-split": "only"} {
+			got, err := c.GetFeatureFlag(posthog.FeatureFlagPayload{Key: key, DistinctId: "u7"})
+			if err != nil {
+				return err
+			}
+			if got != want {
+				return fmt.Errorf("%s = %v, want %v", key, got, want)
+			}
+		}
+		return nil
+	})
+
 	enc := json.NewEncoder(os.Stdout)
 	failed := false
 	for _, r := range results {
