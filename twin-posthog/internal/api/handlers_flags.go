@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
 	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
@@ -113,56 +114,53 @@ func requestUUID(id string) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }
 
-// LocalEvaluation handles GET /api/feature_flag/local_evaluation
-// Returns flag definitions for local evaluation by the SDK.
-func (h *Handler) LocalEvaluation(w http.ResponseWriter, r *http.Request) {
-	// Check for personal API key in Authorization header
-	auth := r.Header.Get("Authorization")
-	if auth == "" {
+// Messages of the local evaluation routes. The 400 text is the vendor's,
+// observed 2026-11-16 (ph-br-008). The 401 body's code is observed; its detail
+// wording is INFERENCE (the Django REST framework's standard text).
+const msgDefinitionsNeedToken = "The 'token' query parameter is required unless authenticating with a phs_-prefixed token"
+
+// FlagDefinitions handles GET /flags/definitions and the older GET
+// /api/feature_flag/local_evaluation, which answer from one builder (D2, floor;
+// ph-br-008). The credential is a bearer: a personal API key (phx_) with the
+// project token as ?token=, or a project secret key (phs_), which needs no
+// token. No credential answers 401 not_authenticated; a personal key without
+// ?token= answers 400 in plain text. This twin has no project registry, so it
+// admits any bearer and any token: the vendor's 401 "Personal API key is
+// invalid." for a token from another project is not reproduced. The payload
+// carries a weak ETag and Cache-Control "private, must-revalidate", and a
+// matching If-None-Match answers 304 (ph-br-008, observed).
+func (h *Handler) FlagDefinitions(w http.ResponseWriter, r *http.Request) {
+	bearer := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer"))
+	if bearer == "" {
 		twincore.JSON(w, http.StatusUnauthorized, map[string]any{
 			"type":   "authentication_error",
-			"code":   "unauthorized",
-			"detail": "Personal API key required. Pass as Authorization: Bearer <key>.",
+			"code":   "not_authenticated",
+			"detail": "Authentication credentials were not provided.",
+			"attr":   nil,
 		})
 		return
 	}
-
-	flags := h.store.GetFeatureFlags()
-
-	// Build flag definitions for local evaluation
-	flagDefs := make([]map[string]any, 0, len(flags))
-	for _, flag := range flags {
-		def := map[string]any{
-			"id":                 flag.Key,
-			"key":                flag.Key,
-			"name":               flag.Key,
-			"active":             flag.Enabled,
-			"is_simple_flag":     true,
-			"rollout_percentage": 100,
-			"filters": map[string]any{
-				"groups": []map[string]any{
-					{
-						"rollout_percentage": 100,
-					},
-				},
-			},
-			"ensure_experience_continuity": false,
-		}
-		if flag.Variant != "" {
-			def["filters"].(map[string]any)["multivariate"] = map[string]any{
-				"variants": []map[string]any{
-					{
-						"key":                flag.Variant,
-						"rollout_percentage": 100,
-					},
-				},
-			}
-		}
-		flagDefs = append(flagDefs, def)
+	if !strings.HasPrefix(bearer, "phs_") && r.URL.Query().Get("token") == "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(msgDefinitionsNeedToken))
+		return
 	}
 
-	twincore.JSON(w, http.StatusOK, map[string]any{
-		"flags":              flagDefs,
-		"group_type_mapping": map[string]any{},
-	})
+	body, err := json.Marshal(buildFlagDefinitions(h.store.GetFeatureFlags()))
+	if err != nil {
+		twincore.JSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	sum := sha256.Sum256(body)
+	etag := fmt.Sprintf(`W/"%x"`, sum[:16])
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, must-revalidate")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }

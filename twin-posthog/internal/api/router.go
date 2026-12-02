@@ -38,8 +38,8 @@ func (h *Handler) Routes(r chi.Router) {
 	// noKeyError's JSON object. Any key is accepted: this twin has no
 	// project registry, so the check is admission only. /i/v1/analytics/events
 	// (capture v1) instead takes a Bearer token and answers 401 with its own
-	// JSON error (capture_v1.go). local_evaluation is not
-	// gated here; real PostHog takes a personal API key for it.
+	// JSON error (capture_v1.go). The flag definitions routes are not gated
+	// by a project key: they take a bearer and ?token= (FlagDefinitions).
 	r.Group(func(r chi.Router) {
 		r.Use(h.mw.FaultInjection)
 
@@ -59,8 +59,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/decide", h.Decide)
 		r.Post("/flags", h.Flags) // Feature flags v2
 		r.Post("/flags/", h.Flags)
-		r.Get("/api/feature_flag/local_evaluation", h.LocalEvaluation)
-		r.Get("/api/feature_flag/local_evaluation/", h.LocalEvaluation)
+		// Local evaluation: the poll the SDKs make for flag definitions. The
+		// credential is a bearer, checked in FlagDefinitions, not a project key.
+		r.Get("/flags/definitions", h.FlagDefinitions)
+		r.Get("/flags/definitions/", h.FlagDefinitions)
+		r.Get("/api/feature_flag/local_evaluation", h.FlagDefinitions)
+		r.Get("/api/feature_flag/local_evaluation/", h.FlagDefinitions)
 	})
 
 	// Feature Flag Management API

@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/posthog/posthog-go"
 )
@@ -247,6 +248,66 @@ func main() {
 		}
 		return nil
 	})
+
+	// Local flag evaluation: the SDK polls GET /flags/definitions with a secret
+	// key and decides on its own. OnlyEvaluateLocally never falls back to
+	// POST /flags, so a pass means the definitions alone were enough. Flags are
+	// seeded before the client starts, which loads the definitions once.
+	localEval := func(c posthog.Client) error {
+		for key, want := range map[string]any{"smoke-on": true, "smoke-off": false, "smoke-split": "only"} {
+			var got any
+			var err error
+			for i := 0; i < 50; i++ {
+				got, err = c.GetFeatureFlag(posthog.FeatureFlagPayload{Key: key, DistinctId: "u7", OnlyEvaluateLocally: true})
+				if err == nil && got != nil {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if err != nil {
+				return err
+			}
+			if got != want {
+				return fmt.Errorf("%s = %v, want %v", key, got, want)
+			}
+		}
+		return nil
+	}
+	{
+		var errs []error
+		err := admin("POST", "/admin/reset", nil)
+		if err == nil {
+			for _, body := range []string{
+				`{"key":"smoke-on","filters":{"groups":[{"properties":[],"rollout_percentage":100}]}}`,
+				`{"key":"smoke-off","filters":{"groups":[{"properties":[],"rollout_percentage":0}]}}`,
+				`{"key":"smoke-split","filters":{"groups":[{"properties":[],"rollout_percentage":100}],"multivariate":{"variants":[{"key":"only","rollout_percentage":100}]}}}`,
+			} {
+				resp, perr := http.Post(base+"/api/projects/1/feature_flags/", "application/json", strings.NewReader(body))
+				if perr != nil {
+					err = perr
+					break
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusCreated {
+					err = fmt.Errorf("seed %s: status %d", body, resp.StatusCode)
+					break
+				}
+			}
+		}
+		if err == nil {
+			c := newClient(&errs, func(cfg *posthog.Config) { cfg.SecretKey = "phs_smoke" })
+			err = localEval(c)
+			_ = c.Close()
+			if err == nil && len(errs) > 0 {
+				err = errs[0]
+			}
+		}
+		r := map[string]any{"sdk": sdk, "case": "local flag evaluation", "pass": err == nil, "detail": ""}
+		if err != nil {
+			r["detail"] = err.Error()
+		}
+		results = append(results, r)
+	}
 
 	enc := json.NewEncoder(os.Stdout)
 	failed := false
