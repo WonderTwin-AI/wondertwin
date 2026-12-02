@@ -9,7 +9,7 @@
 //	POSTHOG_EMULATOR_URL=http://localhost:4114 go run smoke.go
 //
 // Prints one JSON line per case ({"sdk","case","pass","detail"}) with the same
-// case names as python/smoke.py. Each case runs on a freshly reset emulator and
+// case names as the other harnesses, so run.sh can put every SDK in one table. Each case runs on a freshly reset emulator and
 // reads what the SDK sent back through /admin.
 package main
 

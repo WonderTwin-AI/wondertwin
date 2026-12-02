@@ -5,8 +5,8 @@ running binary.
     POSTHOG_EMULATOR_URL=http://localhost:4114 uv run smoke.py
 
 Prints one JSON line per case ({"sdk","case","pass","detail"}) and exits
-non-zero if any case fails. Case names match go/smoke.go so run.sh can put both
-SDKs in one table. Each case runs on a freshly reset emulator and reads what the
+non-zero if any case fails. Case names match the other harnesses so run.sh can
+put every SDK in one table. Each case runs on a freshly reset emulator and reads what the
 SDK sent back through /admin.
 """
 
