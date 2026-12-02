@@ -25,13 +25,13 @@ func TestEarlyAccess(t *testing.T) {
 		}
 	})
 
-	t.Run("lists seeded features in id order with their flag", func(t *testing.T) {
+	t.Run("lists seeded features in the shape posthog-js reads, in id order", func(t *testing.T) {
 		srv, ms := rcSetupWithStore(t)
-		ms.SetFeatureFlag(store.FeatureFlag{Key: "new-ui", Enabled: true})
 		ms.SetEarlyAccessFeature(store.EarlyAccessFeature{ID: "b", Name: "Second", Stage: "beta", FlagKey: "other"})
 		ms.SetEarlyAccessFeature(store.EarlyAccessFeature{
 			ID: "a", Name: "New UI", Description: "try it", Stage: "alpha",
 			DocumentationURL: "https://example.test/docs", FlagKey: "new-ui",
+			Payload: map[string]any{"cta": "go"},
 		})
 		_, m := rcGet(t, srv.URL+"/api/early_access_features?token=phc_x")
 		list := m["earlyAccessFeatures"].([]any)
@@ -39,17 +39,40 @@ func TestEarlyAccess(t *testing.T) {
 			t.Fatalf("got %d features, want 2", len(list))
 		}
 		first := list[0].(map[string]any)
-		if first["id"] != "a" || first["name"] != "New UI" || first["stage"] != "alpha" ||
-			first["documentation_url"] != "https://example.test/docs" {
+		if first["name"] != "New UI" || first["description"] != "try it" || first["stage"] != "alpha" ||
+			first["documentationUrl"] != "https://example.test/docs" || first["flagKey"] != "new-ui" {
 			t.Errorf("first feature = %v", first)
 		}
-		flag := first["feature_flag"].(map[string]any)
-		if flag["key"] != "new-ui" || flag["active"] != true {
-			t.Errorf("feature_flag = %v, want the stored flag", flag)
+		if first["payload"].(map[string]any)["cta"] != "go" {
+			t.Errorf("payload = %v, want the seeded payload", first["payload"])
 		}
-		second := list[1].(map[string]any)["feature_flag"].(map[string]any)
-		if second["key"] != "other" {
-			t.Errorf("flag with no stored record = %v, want its key", second)
+		second := list[1].(map[string]any)
+		if second["documentationUrl"] != nil || second["imageUrl"] != nil || second["flagKey"] != "other" {
+			t.Errorf("second feature = %v, want null documentationUrl and imageUrl", second)
+		}
+	})
+
+	t.Run("lists concept, alpha and beta by default and honours stage=", func(t *testing.T) {
+		srv, ms := rcSetupWithStore(t)
+		for _, st := range []string{"draft", "concept", "alpha", "beta", "general-availability", "archived"} {
+			ms.SetEarlyAccessFeature(store.EarlyAccessFeature{ID: st, Name: st, Stage: st, FlagKey: "k"})
+		}
+		names := func(query string) []string {
+			_, m := rcGet(t, srv.URL+"/api/early_access_features/?token=phc_x"+query)
+			var got []string
+			for _, f := range m["earlyAccessFeatures"].([]any) {
+				got = append(got, f.(map[string]any)["name"].(string))
+			}
+			return got
+		}
+		if got := names(""); len(got) != 3 || got[0] != "alpha" || got[1] != "beta" || got[2] != "concept" {
+			t.Errorf("default = %v, want alpha beta concept", got)
+		}
+		if got := names("&stage=general-availability"); len(got) != 1 || got[0] != "general-availability" {
+			t.Errorf("stage=general-availability = %v, want only that feature", got)
+		}
+		if got := names("&stage=draft&stage=archived"); len(got) != 0 {
+			t.Errorf("draft and archived = %v, want none: they are never listed", got)
 		}
 	})
 
