@@ -34,16 +34,21 @@ type FeatureFlag struct {
 	Variant string `json:"variant,omitempty"` // optional multivariate variant
 	Payload string `json:"payload,omitempty"` // optional JSON payload
 
-	ID        int            `json:"id,omitempty"`
-	Name      string         `json:"name,omitempty"`
-	Filters   map[string]any `json:"filters,omitempty"`
-	Deleted   bool           `json:"deleted,omitempty"`
-	Archived  bool           `json:"archived,omitempty"`
-	Version   int            `json:"version,omitempty"`
-	Tags      []string       `json:"tags,omitempty"`
-	CreatedBy map[string]any `json:"created_by,omitempty"`
-	CreatedAt string         `json:"created_at,omitempty"`
-	UpdatedAt string         `json:"updated_at,omitempty"`
+	ID       int            `json:"id,omitempty"`
+	Name     string         `json:"name,omitempty"`
+	Filters  map[string]any `json:"filters,omitempty"`
+	Deleted  bool           `json:"deleted,omitempty"`
+	Archived bool           `json:"archived,omitempty"`
+	// RemoteConfiguration marks a flag the remote_config route serves, and
+	// EncryptedPayloads that its payload is held encrypted by the vendor. The
+	// emulator stores the payload as sent and does not encrypt it.
+	RemoteConfiguration bool           `json:"is_remote_configuration,omitempty"`
+	EncryptedPayloads   bool           `json:"has_encrypted_payloads,omitempty"`
+	Version             int            `json:"version,omitempty"`
+	Tags                []string       `json:"tags,omitempty"`
+	CreatedBy           map[string]any `json:"created_by,omitempty"`
+	CreatedAt           string         `json:"created_at,omitempty"`
+	UpdatedAt           string         `json:"updated_at,omitempty"`
 }
 
 // MarshalJSON writes Filters when it is present but empty, which omitempty
