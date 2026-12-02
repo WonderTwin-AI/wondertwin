@@ -140,8 +140,8 @@ func (h *Handler) UpdatePaymentIntent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Stripe has no payment_intent.updated event; an update emits nothing.
 	h.store.PaymentIntents.Set(id, pi)
-	h.emitEvent("payment_intent.updated", mapFromJSON(pi))
 	twincore.JSON(w, http.StatusOK, pi)
 }
 

@@ -266,7 +266,7 @@ func (h *Handler) PayInvoice(w http.ResponseWriter, r *http.Request) {
 	inv.AmountDue = 0
 
 	h.store.Invoices.Set(id, inv)
-	h.emitEvent("invoice.paid", mapFromJSON(inv))
+	h.emitInvoicePaid(inv)
 	twincore.JSON(w, http.StatusOK, inv)
 }
 
@@ -414,4 +414,11 @@ func indexedFormValues(r *http.Request, name, field string) []string {
 		}
 		out = append(out, v)
 	}
+}
+
+// emitInvoicePaid emits the events Stripe sends when an invoice is paid, in
+// its order: invoice.paid, then invoice.payment_succeeded.
+func (h *Handler) emitInvoicePaid(inv store.Invoice) {
+	h.emitEvent("invoice.paid", mapFromJSON(inv))
+	h.emitEvent("invoice.payment_succeeded", mapFromJSON(inv))
 }

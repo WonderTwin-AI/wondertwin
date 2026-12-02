@@ -322,6 +322,15 @@
       "quirk_ids": []
     },
     {
+      "route": "events emitted per action",
+      "stripe": "Paying an invoice emits invoice.updated, invoice.paid, invoice.payment_succeeded and invoice_payment.paid (an invoice_payment object); a refund emits refund.created and charge.refunded, then refund.updated and charge.refund.updated; confirming a PaymentIntent emits charge.updated after payment_intent.succeeded",
+      "app_emulator": "Paying an invoice emits invoice.paid and invoice.payment_succeeded, with no invoice.updated and no invoice_payment.paid; a refund emits refund.created and charge.refunded only; confirming a PaymentIntent emits no charge.updated",
+      "reason": "The app emulator does not model invoice_payment objects or the follow-up updates Stripe sends as a refund and a charge settle",
+      "quirk_ids": [
+        "webhook-003"
+      ]
+    },
+    {
       "route": "unknown /v1 path without an API key",
       "stripe": "Routes before authenticating: an unknown path gets 404 Unrecognized request URL with or without a key",
       "app_emulator": "Authenticates first: an unknown path without a key gets 401 You did not provide an API key; with a key it gets the 404",

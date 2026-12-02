@@ -44,7 +44,7 @@
   },
   "references": {
     "manifest_path": "wondertwin-docs/research/twins/stripe/references/manifest.json",
-    "manifest_sha256": "de493831b92f08945d7bfc96007eb52a737130f7b70ae4332a56f822d4c64dc3",
+    "manifest_sha256": "c805319fb282e017b6fb7428fc88763848cbc25c56862e35988394b53b0193c5",
     "primary": "openapi-latest-2026-08-26.dahlia",
     "supporting": [
       "sdk-go-v86.4.2",

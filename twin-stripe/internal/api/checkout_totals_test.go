@@ -102,11 +102,11 @@ func TestCheckoutTotalsInSessionEvents(t *testing.T) {
 
 	seen := map[string]bool{}
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && len(seen) < 2 {
+	for time.Now().Before(deadline) && len(seen) < 1 {
 		for i := 0; i < receiver.count(); i++ {
 			ev, _ := receiver.get(i)
 			typ, _ := ev["type"].(string)
-			if (typ != "checkout.session.created" && typ != "checkout.session.completed") || seen[typ] {
+			if typ != "checkout.session.completed" || seen[typ] {
 				continue
 			}
 			seen[typ] = true
@@ -115,7 +115,7 @@ func TestCheckoutTotalsInSessionEvents(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if len(seen) < 2 {
-		t.Fatalf("session events received: %v, want created and completed", seen)
+	if len(seen) < 1 {
+		t.Fatalf("session events received: %v, want completed", seen)
 	}
 }

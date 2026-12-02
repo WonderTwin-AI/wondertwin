@@ -375,7 +375,7 @@ func (h *Handler) UpdateSubscription(w http.ResponseWriter, r *http.Request) {
 			sub.LatestInvoice = invID
 			h.emitEvent("invoice.created", mapFromJSON(inv))
 			if inv.Paid {
-				h.emitEvent("invoice.paid", mapFromJSON(inv))
+				h.emitInvoicePaid(inv)
 			}
 		}
 
@@ -539,7 +539,7 @@ func (h *Handler) createSubscriptionInvoice(sub *store.Subscription, items []sto
 	h.store.Invoices.Set(id, inv)
 	h.emitEvent("invoice.created", mapFromJSON(inv))
 	if inv.Paid {
-		h.emitEvent("invoice.paid", mapFromJSON(inv))
+		h.emitInvoicePaid(inv)
 	}
 	return id
 }

@@ -81,11 +81,8 @@ func (h *Handler) CreateTransfer(w http.ResponseWriter, r *http.Request) {
 	h.store.RecordBalanceTransaction("transfer", transfer.ID, currency, -amount, 0) // platform debit
 	h.store.RecordBalanceTransaction("transfer", transfer.ID, currency, amount, 0)  // destination credit
 
-	// Emit transfer.created event
+	// transfer.paid is not a dahlia event type; a transfer emits created.
 	h.emitEvent("transfer.created", transferToMap(transfer))
-
-	// Emit transfer.paid event (in sim, transfers complete instantly)
-	h.emitEvent("transfer.paid", transferToMap(transfer))
 
 	twincore.JSON(w, http.StatusOK, transfer)
 }
