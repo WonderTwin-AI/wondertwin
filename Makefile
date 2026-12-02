@@ -1,4 +1,4 @@
-.PHONY: build build-twins build-all clean test vet goreleaser-check release-local verify-registry validate-schemas
+.PHONY: build build-twins build-all clean test test-changed vet goreleaser-check release-local verify-registry validate-schemas
 
 VERSION ?= dev
 GORELEASER ?= goreleaser
@@ -22,6 +22,9 @@ clean: ## Remove build artifacts
 
 test: ## Run all tests
 	go test ./... -count=1
+
+test-changed: ## Run the tests a change against origin/main can affect
+	go test $$(./scripts/select-tests origin/main) -count=1
 
 vet: ## Run go vet
 	go vet ./...

@@ -13,16 +13,20 @@
 # is the shared floor. If the two should converge, the move is to add a lint
 # job to ci.yml, not to weaken this file.
 #
-# The three `validate-*` commands are cheap `go run` passes that catch twin
-# schema drift, skill-schema pin drift, and malformed skill JSON templates.
-# They are the checks most likely to be broken by an ordinary twin edit, so
-# they belong in the fast pre-push gate rather than only in CI.
+# `validate-schemas` is a cheap `go run` pass that catches twin schema drift.
+# It is the check most likely to be broken by an ordinary twin edit, so it
+# belongs in the fast pre-push gate rather than only in CI. (The two skill
+# validators that once ran beside it left with the public skills.)
 #
 # Left to CI: the `conformance` job (builds the wt CLI and twin-stripe, then
 # drives a conformance run against the binary) and the GoReleaser config
 # check, which needs the goreleaser toolchain.
+# `test` runs only the packages the branch can affect, picked by
+# scripts/select-tests against origin/main; ci.yml runs the same selector on
+# PRs and the full suite on main and nightly. The selector prints ./... when it
+# cannot tell, and the `||` covers it failing outright.
 commands:
-  test: "go test ./... -count=1 -timeout 120s"
+  test: 'pkgs=$(./scripts/select-tests origin/main) || pkgs=./...; go test $pkgs -count=1 -timeout 120s'
   lint: 'golangci-lint cache clean && golangci-lint run ./... && go vet ./... && go run ./cmd/validate-schemas/ && { test -z "$(gofmt -l .)" || { echo "unformatted files (run gofmt -w .):"; gofmt -l .; exit 1; }; }'
   format: "gofmt -w ."
 
