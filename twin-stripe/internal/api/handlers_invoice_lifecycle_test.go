@@ -41,7 +41,7 @@ func TestPayInvoiceCreatesPaymentIntent(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=5000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include", nil)
 	resp.AssertStatus(200)
 	invID := resp.JSONMap()["id"].(string)
 
@@ -90,7 +90,7 @@ func TestPayInvoiceCreditsBalance(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=3000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include", nil)
 	resp.AssertStatus(200)
 	invID := resp.JSONMap()["id"].(string)
 

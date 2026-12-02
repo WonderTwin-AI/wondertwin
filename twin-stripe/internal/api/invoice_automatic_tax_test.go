@@ -47,7 +47,7 @@ func autoInvoice(tc *testutil.TwinClient, cus, extra string, amounts ...int) map
 	for _, a := range amounts {
 		stripePost(tc, fmt.Sprintf("/v1/invoiceitems?customer=%s&amount=%d&currency=usd", cus, a), nil).AssertStatus(200)
 	}
-	resp := stripePost(tc, "/v1/invoices?customer="+cus+"&"+extra, nil)
+	resp := stripePost(tc, "/v1/invoices?customer="+cus+"&pending_invoice_items_behavior=include"+"&"+extra, nil)
 	resp.AssertStatus(200)
 	return resp.JSONMap()
 }

@@ -238,7 +238,7 @@
     {
       "route": "invoices, invoice lines, subscriptions, discounts and promotion codes: pre-basil shapes",
       "stripe": "At dahlia, an invoice links its subscription and payment through parent and payments, not top-level subscription, paid and payment_intent; an invoice line carries pricing and parent, not price and type; a subscription's billing period is on each item; a discount names its coupon under source.coupon; a promotion code names its coupon under promotion",
-      "app_emulator": "Serves the pre-basil shapes: invoices carry top-level subscription and paid, and payment_intent once paid through POST /v1/invoices/{id}/pay, with parent null; invoice lines carry price (expanded) and type with pricing and parent null; subscriptions carry current_period_start and current_period_end at the top level and not on items; discounts carry coupon and no source; promotion codes carry coupon and no promotion, and create requires coupon",
+      "app_emulator": "Serves the pre-basil shapes: invoices carry top-level subscription and paid, and payment_intent once paid through POST /v1/invoices/{id}/pay, with parent null; invoice lines carry price (expanded), type and, on an invoice item's line, invoice_item, with pricing and parent null; subscriptions carry current_period_start and current_period_end at the top level and not on items; discounts carry coupon and no source; promotion codes carry coupon and no promotion, and create requires coupon",
       "reason": "The handlers predate the basil changes; a later dahlia plan moves each object to the dahlia shape. Code that reads the dahlia fields, such as line.pricing.price_details, finds null",
       "quirk_ids": [
         "crud-005"

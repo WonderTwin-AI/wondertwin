@@ -20,7 +20,7 @@ func TestPercentOffCouponOnInvoice(t *testing.T) {
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=10000&currency=usd", nil).AssertStatus(200)
 
 	// Create invoice with coupon discount.
-	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&discounts[0][coupon]="+couponID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&discounts[0][coupon]="+couponID, nil)
 	resp.AssertStatus(200)
 	inv := resp.JSONMap()
 
@@ -72,7 +72,7 @@ func TestAmountOffCouponOnInvoice(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=5000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&discounts[0][coupon]="+couponID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&discounts[0][coupon]="+couponID, nil)
 	resp.AssertStatus(200)
 	inv := resp.JSONMap()
 
@@ -156,7 +156,7 @@ func TestCouponTimesRedeemedIncremented(t *testing.T) {
 	custID := resp.JSONMap()["id"].(string)
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=1000&currency=usd", nil).AssertStatus(200)
-	stripePost(tc, "/v1/invoices?customer="+custID+"&discounts[0][coupon]="+couponID, nil).AssertStatus(200)
+	stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&discounts[0][coupon]="+couponID, nil).AssertStatus(200)
 
 	// Check times_redeemed incremented.
 	resp = stripeGet(tc, "/v1/coupons/"+couponID)
@@ -181,7 +181,7 @@ func TestExclusiveTaxRateOnInvoice(t *testing.T) {
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=10000&currency=usd", nil).AssertStatus(200)
 
 	// Create invoice with exclusive tax rate.
-	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&default_tax_rates[0]="+taxRateID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&default_tax_rates[0]="+taxRateID, nil)
 	resp.AssertStatus(200)
 	inv := resp.JSONMap()
 
@@ -221,7 +221,7 @@ func TestInclusiveTaxRateOnInvoice(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=12000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&default_tax_rates[0]="+taxRateID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&default_tax_rates[0]="+taxRateID, nil)
 	resp.AssertStatus(200)
 	inv := resp.JSONMap()
 
@@ -266,7 +266,7 @@ func TestDiscountAndTaxTogether(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=10000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&discounts[0][coupon]="+couponID+"&default_tax_rates[0]="+taxRateID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&discounts[0][coupon]="+couponID+"&default_tax_rates[0]="+taxRateID, nil)
 	resp.AssertStatus(200)
 	inv := resp.JSONMap()
 
@@ -288,7 +288,7 @@ func TestInvalidCouponRejected(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=1000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&discounts[0][coupon]=coup_nonexistent", nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include"+"&discounts[0][coupon]=coup_nonexistent", nil)
 	resp.AssertStatus(400)
 	resp.AssertBodyContains("resource_missing")
 }
