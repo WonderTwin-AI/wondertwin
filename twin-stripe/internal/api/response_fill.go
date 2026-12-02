@@ -15,8 +15,8 @@ const (
 	fillNone        = iota // no unset value; left as the handler wrote it
 	fillNull               // nullable: returned as null
 	fillEmptyMap           // a string map such as metadata: returned as {}
-	fillEmptyArray         // a non-nullable array: returned as [], also when the handler wrote null
-	fillEmptyObject        // an embedded sub-object whose every field fills
+	fillEmptyArray         // a non-nullable or emptyWhenUnset array: returned as [], also when the handler wrote null
+	fillEmptyObject        // an embedded sub-object whose every field fills; {} filled, also when the handler wrote null
 	fillOwnType            // a type hash: filled only when it names the object's type
 )
 
