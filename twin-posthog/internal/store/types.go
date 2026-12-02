@@ -26,8 +26,8 @@ type StoredEvent struct {
 // created with filters {} keeps them through a state save and load. Filters
 // is the JSON object exactly as the client sent it, so keys the emulator
 // does not model (super_groups, holdout_groups) and payloads sent as objects
-// or strings read back unchanged. Until the evaluation slices
-// read Filters, Enabled, Variant and Payload still decide an evaluation.
+// or strings read back unchanged. Evaluation reads Filters; a flag seeded
+// without Filters is still decided by Enabled, Variant and Payload.
 type FeatureFlag struct {
 	Key     string `json:"key"`
 	Enabled bool   `json:"enabled"`
