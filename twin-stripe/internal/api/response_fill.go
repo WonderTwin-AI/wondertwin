@@ -15,8 +15,8 @@ const (
 	fillNone        = iota // no unset value; left as the handler wrote it
 	fillNull               // nullable: returned as null
 	fillEmptyMap           // a string map such as metadata: returned as {}
-	fillEmptyArray         // a non-nullable array: returned as [], also when the handler wrote null
-	fillEmptyObject        // an embedded sub-object whose every field fills
+	fillEmptyArray         // a non-nullable or emptyWhenUnset array: returned as [], also when the handler wrote null
+	fillEmptyObject        // an embedded sub-object whose every field fills; {} filled, also when the handler wrote null
 	fillOwnType            // a type hash: filled only when it names the object's type
 )
 
@@ -85,9 +85,13 @@ func fillObject(m map[string]any, schema string) {
 	for _, p := range props {
 		known[p.name] = p.nested
 		if v, present := m[p.name]; present {
-			// Stripe never returns null for a non-nullable array.
+			// Stripe never returns null for a non-nullable array, or for
+			// a property it returns unset as an empty object.
 			if v == nil && p.fill == fillEmptyArray {
 				m[p.name] = []any{}
+			}
+			if v == nil && p.fill == fillEmptyObject {
+				m[p.name] = map[string]any{}
 			}
 			continue
 		}

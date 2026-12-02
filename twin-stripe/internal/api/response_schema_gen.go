@@ -296,7 +296,7 @@ var responseSchemas = map[string][]responseProp{
 	},
 	"billing_bill_resource_invoicing_taxes_tax_rate_details": {},
 	"billing_details": {
-		{"address", fillNull, "address"},
+		{"address", fillEmptyObject, "address"},
 		{"email", fillNull, ""},
 		{"name", fillNull, ""},
 		{"phone", fillNull, ""},
@@ -995,10 +995,10 @@ var responseSchemas = map[string][]responseProp{
 		{"subtotal_excluding_tax", fillNull, ""},
 		{"test_clock", fillNull, ""},
 		{"threshold_reason", fillEmptyObject, "invoice_threshold_reason"},
-		{"total_discount_amounts", fillNull, "discounts_resource_discount_amount"},
+		{"total_discount_amounts", fillEmptyArray, "discounts_resource_discount_amount"},
 		{"total_excluding_tax", fillNull, ""},
 		{"total_pretax_credit_amounts", fillNull, "invoices_resource_pretax_credit_amount"},
-		{"total_taxes", fillNull, "billing_bill_resource_invoicing_taxes_tax"},
+		{"total_taxes", fillEmptyArray, "billing_bill_resource_invoicing_taxes_tax"},
 		{"webhooks_delivered_at", fillNull, ""},
 	},
 	"invoice_installments_card": {
