@@ -71,6 +71,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/", h.CreateFeatureFlag)
 		r.Get("/{flag_id}", h.GetFeatureFlag)
 		r.Get("/{flag_id}/", h.GetFeatureFlag)
+		r.Put("/{flag_id}", h.ReplaceFeatureFlag)
+		r.Put("/{flag_id}/", h.ReplaceFeatureFlag)
 		r.Patch("/{flag_id}", h.UpdateFeatureFlag)
 		r.Patch("/{flag_id}/", h.UpdateFeatureFlag)
 		r.Delete("/{flag_id}", h.DeleteFeatureFlag)

@@ -33,6 +33,9 @@ const surveyFlagPrefix = "survey-targeting-"
 // already uses the key. The vendor answers 400 code "unique" (ph-br-009).
 var ErrFlagKeyTaken = errors.New("a feature flag with this key already exists")
 
+// ErrFlagNotFound is returned by UpdateFlag when no flag has the id.
+var ErrFlagNotFound = errors.New("no feature flag with this id")
+
 // New creates a new MemoryStore with empty state.
 func New() *MemoryStore {
 	return &MemoryStore{
@@ -70,14 +73,6 @@ func (s *MemoryStore) SetFeatureFlag(flag FeatureFlag) {
 	}
 	s.noteFlagIDLocked(flag.ID)
 	s.FeatureFlags[flag.Key] = flag
-}
-
-// DeleteFeatureFlag removes a feature flag by key. It is a hard delete for the
-// admin plane; the Management API soft-deletes through SoftDeleteFlag.
-func (s *MemoryStore) DeleteFeatureFlag(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.FeatureFlags, key)
 }
 
 // SetFeatureFlags replaces all feature flags, giving each without an id the
@@ -129,6 +124,43 @@ func (s *MemoryStore) CreateFlag(flag FeatureFlag) (FeatureFlag, error) {
 		flag.CreatedAt = now
 	}
 	flag.UpdatedAt = now
+	s.FeatureFlags[flag.Key] = flag
+	return flag, nil
+}
+
+// UpdateFlag applies change to the flag with a numeric id and returns the
+// stored result. The id, creation time and creator are kept whatever change
+// does to them; Version rises by one and UpdatedAt takes the emulator clock
+// (that the vendor bumps version on every update is INFERENCE, not observed).
+// A change of key fails with ErrFlagKeyTaken when another flag that is not
+// deleted holds the new key, and the record is left as it was. A key held
+// only by a soft-deleted flag is taken over and that record dropped, as
+// CreateFlag does. It fails with ErrFlagNotFound when no flag has the id.
+func (s *MemoryStore) UpdateFlag(id int, change func(*FeatureFlag)) (FeatureFlag, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	oldKey, found := "", false
+	for k, f := range s.FeatureFlags {
+		if f.ID == id {
+			oldKey, found = k, true
+			break
+		}
+	}
+	if !found {
+		return FeatureFlag{}, ErrFlagNotFound
+	}
+	flag := s.FeatureFlags[oldKey]
+	kept := flag
+	change(&flag)
+	flag.ID, flag.CreatedAt, flag.CreatedBy = kept.ID, kept.CreatedAt, kept.CreatedBy
+	if flag.Key != oldKey {
+		if other, ok := s.FeatureFlags[flag.Key]; ok && !other.Deleted {
+			return FeatureFlag{}, ErrFlagKeyTaken
+		}
+		delete(s.FeatureFlags, oldKey)
+	}
+	flag.Version = kept.Version + 1
+	flag.UpdatedAt = s.Clock.Now().Format(time.RFC3339)
 	s.FeatureFlags[flag.Key] = flag
 	return flag, nil
 }
