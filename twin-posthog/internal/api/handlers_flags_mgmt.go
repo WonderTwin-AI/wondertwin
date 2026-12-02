@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -82,6 +83,21 @@ func flagValidationError(w http.ResponseWriter, code, detail, attr string) {
 	})
 }
 
+// validFlagKey checks a flag key from a request body and answers the 400 when
+// it is missing, empty or too long. It reports whether the key is usable.
+func validFlagKey(w http.ResponseWriter, key *string) bool {
+	if key == nil || *key == "" {
+		flagValidationError(w, "required", "This field is required.", "key")
+		return false
+	}
+	if len(*key) > maxFlagKeyLength {
+		flagValidationError(w, "max_length",
+			fmt.Sprintf("Ensure this field has no more than %d characters.", maxFlagKeyLength), "key")
+		return false
+	}
+	return true
+}
+
 // flagCreator is the user a created flag names as created_by and
 // last_modified_by. The emulator has one project and one user, so the record
 // is fixed and deterministic. The fields are INFERENCE from the vendor's user
@@ -125,13 +141,7 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if req.Key == nil || *req.Key == "" {
-		flagValidationError(w, "required", "This field is required.", "key")
-		return
-	}
-	if len(*req.Key) > maxFlagKeyLength {
-		flagValidationError(w, "max_length",
-			fmt.Sprintf("Ensure this field has no more than %d characters.", maxFlagKeyLength), "key")
+	if !validFlagKey(w, req.Key) {
 		return
 	}
 
@@ -236,59 +246,107 @@ func flagRecord(flag store.FeatureFlag) map[string]any {
 	}
 }
 
-// UpdateFeatureFlag handles PATCH /api/projects/{project_id}/feature_flags/{id}/
-func (h *Handler) UpdateFeatureFlag(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "flag_id")
-	flags := h.store.GetFeatureFlags()
-
-	flag, found := flags[id]
-	if !found {
-		twincore.JSON(w, http.StatusNotFound, map[string]any{
-			"type":   "invalid_request",
-			"code":   "not_found",
-			"detail": "Feature flag not found.",
-		})
-		return
-	}
-
-	var req struct {
-		Active  *bool  `json:"active,omitempty"`
-		Name    string `json:"name,omitempty"`
-		Variant string `json:"variant,omitempty"`
-		Payload string `json:"payload,omitempty"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
-		if req.Active != nil {
-			flag.Enabled = *req.Active
-		}
-		if req.Variant != "" {
-			flag.Variant = req.Variant
-		}
-		if req.Payload != "" {
-			flag.Payload = req.Payload
-		}
-	}
-
-	h.store.SetFeatureFlag(flag)
-	twincore.JSON(w, http.StatusOK, flagToAPI(flag))
+// flagWrite is the body of a flag update. A field left out of a PATCH keeps
+// its value; PUT replaces the record and falls back to the creation defaults.
+type flagWrite struct {
+	Key      *string        `json:"key"`
+	Name     *string        `json:"name"`
+	Active   *bool          `json:"active"`
+	Archived *bool          `json:"archived"`
+	Tags     *[]string      `json:"tags"`
+	Filters  map[string]any `json:"filters"`
+	Deleted  *bool          `json:"deleted"`
 }
 
-// DeleteFeatureFlag handles DELETE /api/projects/{project_id}/feature_flags/{id}/
-func (h *Handler) DeleteFeatureFlag(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "flag_id")
-	flags := h.store.GetFeatureFlags()
-
-	if _, found := flags[id]; !found {
-		twincore.JSON(w, http.StatusNotFound, map[string]any{
-			"type":   "invalid_request",
-			"code":   "not_found",
-			"detail": "Feature flag not found.",
+// updateFlag is the shared body of PUT and PATCH on a flag. The id is the
+// numeric id; an id that is not a number or that no flag holds answers 404.
+// A change of key to one a live flag holds answers 400 code unique. Setting
+// deleted true soft-deletes the flag and answers 200 with the record
+// (ph-br-009, observed); deleted false on a deleted flag restores it
+// (INFERENCE: not observed).
+func (h *Handler) updateFlag(w http.ResponseWriter, r *http.Request, replace bool) {
+	id, err := strconv.Atoi(chi.URLParam(r, "flag_id"))
+	if err != nil {
+		flagNotFound(w)
+		return
+	}
+	if _, ok := h.store.FlagByID(id); !ok {
+		flagNotFound(w)
+		return
+	}
+	var req flagWrite
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// INFERENCE: the vendor's answer to a body that is not a JSON object
+		// was not observed.
+		twincore.JSON(w, http.StatusBadRequest, map[string]any{
+			"type":   "validation_error",
+			"code":   "parse_error",
+			"detail": "JSON parse error.",
+			"attr":   nil,
 		})
 		return
 	}
+	if (replace || req.Key != nil) && !validFlagKey(w, req.Key) {
+		return
+	}
+	flag, err := h.store.UpdateFlag(id, func(f *store.FeatureFlag) {
+		if replace {
+			// PUT replaces every writable field; one left out takes the
+			// creation default (INFERENCE, as for creation).
+			f.Name, f.Enabled, f.Archived, f.Tags = "", true, false, []string{}
+			f.Filters = map[string]any{"groups": []any{map[string]any{"properties": []any{}}}}
+		}
+		if req.Key != nil {
+			f.Key = *req.Key
+		}
+		if req.Name != nil {
+			f.Name = *req.Name
+		}
+		if req.Active != nil {
+			f.Enabled = *req.Active
+		}
+		if req.Archived != nil {
+			f.Archived = *req.Archived
+		}
+		if req.Tags != nil {
+			f.Tags = *req.Tags
+		}
+		if req.Filters != nil {
+			f.Filters = req.Filters
+		}
+		if req.Deleted != nil {
+			f.Deleted = *req.Deleted
+		}
+	})
+	switch {
+	case errors.Is(err, store.ErrFlagKeyTaken):
+		flagValidationError(w, "unique", "There is already a feature flag with this key.", "key")
+	case err != nil:
+		flagNotFound(w)
+	default:
+		twincore.JSON(w, http.StatusOK, flagRecord(flag))
+	}
+}
 
-	h.store.DeleteFeatureFlag(id)
-	w.WriteHeader(http.StatusNoContent)
+// UpdateFeatureFlag handles PATCH /api/projects/{project_id}/feature_flags/{id}/.
+func (h *Handler) UpdateFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	h.updateFlag(w, r, false)
+}
+
+// ReplaceFeatureFlag handles PUT /api/projects/{project_id}/feature_flags/{id}/.
+// PUT is in scope as the operator's PROPOSED default (mvp.json), not from the
+// 2026-11-16 carve-out.
+func (h *Handler) ReplaceFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	h.updateFlag(w, r, true)
+}
+
+// DeleteFeatureFlag handles DELETE /api/projects/{project_id}/feature_flags/{id}/.
+// The vendor does not hard delete a flag: the answer is 405 with an empty
+// body (ph-ee-008, observed on a flag that existed). The same answer for an
+// id no flag holds is INFERENCE, as is the absence of an Allow header; a
+// flag is deleted with PATCH deleted true.
+func (h *Handler) DeleteFeatureFlag(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusMethodNotAllowed)
 }
 
 // ListEarlyAccessFeatures handles GET /api/early_access_features/
@@ -299,33 +357,3 @@ func (h *Handler) ListEarlyAccessFeatures(w http.ResponseWriter, r *http.Request
 		"earlyAccessFeatures": []any{},
 	})
 }
-
-// flagToAPI converts a FeatureFlag to the PostHog API response format.
-func flagToAPI(flag store.FeatureFlag) map[string]any {
-	result := map[string]any{
-		"id":                           flag.Key, // use key as ID in sim
-		"key":                          flag.Key,
-		"name":                         flag.Key,
-		"active":                       flag.Enabled,
-		"is_simple_flag":               flag.Variant == "",
-		"rollout_percentage":           100,
-		"ensure_experience_continuity": false,
-		"filters": map[string]any{
-			"groups": []map[string]any{
-				{"rollout_percentage": 100},
-			},
-		},
-	}
-	if flag.Variant != "" {
-		result["filters"].(map[string]any)["multivariate"] = map[string]any{
-			"variants": []map[string]any{
-				{"key": flag.Variant, "rollout_percentage": 100},
-			},
-		}
-	}
-	return result
-}
-
-// ensure imports are used
-var _ = fmt.Sprintf
-var _ = strconv.Itoa
