@@ -1,7 +1,7 @@
 package api
 
 import (
-	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -103,9 +103,11 @@ func (h *Handler) Flags(w http.ResponseWriter, r *http.Request) {
 }
 
 // requestUUID renders an emulator id as the UUID the vendor's requestId is,
-// by hashing it. The id counts up from the emulator's start, so a run repeats.
+// from the first 16 bytes of its SHA-256 with the version 4 and RFC 4122
+// variant bits set. The id counts up from the emulator's start, so a run
+// repeats.
 func requestUUID(id string) string {
-	sum := sha1.Sum([]byte(id))
+	sum := sha256.Sum256([]byte(id))
 	sum[6] = sum[6]&0x0f | 0x40 // version 4
 	sum[8] = sum[8]&0x3f | 0x80 // RFC 4122 variant
 	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
