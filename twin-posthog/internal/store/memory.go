@@ -114,10 +114,12 @@ func (s *MemoryStore) SetFeatureFlags(flags []FeatureFlag) {
 	defer s.mu.Unlock()
 	s.FeatureFlags = make(map[string]FeatureFlag, len(flags))
 	for _, f := range flags {
+		s.noteFlagIDLocked(f.ID)
+	}
+	for _, f := range flags {
 		if f.ID == 0 {
 			f.ID = s.nextFlagIDLocked()
 		}
-		s.noteFlagIDLocked(f.ID)
 		s.FeatureFlags[f.Key] = f
 	}
 }

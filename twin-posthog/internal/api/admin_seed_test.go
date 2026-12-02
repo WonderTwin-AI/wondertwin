@@ -87,6 +87,10 @@ func TestAdminSeed(t *testing.T) {
 				{"name": "N", "stage": "beta"}}},
 			"feature with unknown stage": {"feature_flags": good, "early_access_features": []map[string]any{
 				{"name": "N", "stage": "ga", "flag_key": "a"}}},
+			"duplicate flag key": {"feature_flags": []map[string]any{
+				{"key": "a", "enabled": true}, {"key": "a", "enabled": false}}},
+			"duplicate flag id": {"feature_flags": []map[string]any{
+				{"key": "a", "id": 5, "enabled": true}, {"key": "b", "id": 5, "enabled": true}}},
 			"duplicate feature id": {"feature_flags": good, "early_access_features": []map[string]any{
 				{"id": "x", "name": "N", "stage": "beta", "flag_key": "a"},
 				{"id": "x", "name": "M", "stage": "beta", "flag_key": "a"}}},
@@ -97,6 +101,31 @@ func TestAdminSeed(t *testing.T) {
 		}
 		if flags := tc.Get("/admin/feature-flags").JSONMap(); len(flags) != 0 {
 			t.Errorf("a refused seed stored flags: %v", flags)
+		}
+	})
+
+	t.Run("generated ids skip ids the caller supplied", func(t *testing.T) {
+		_, tc := setupPostHog(t)
+		tc.Post("/admin/seed", map[string]any{
+			"feature_flags": []map[string]any{
+				{"key": "a", "enabled": true}, {"key": "b", "id": 1, "enabled": true}},
+			"early_access_features": []map[string]any{
+				{"name": "A", "stage": "beta", "flag_key": "a"},
+				{"id": "eaf_000001", "name": "B", "stage": "beta", "flag_key": "a"}},
+		}).AssertStatus(200)
+		flags := tc.Get("/admin/feature-flags").JSONMap()
+		a, _ := flags["a"].(map[string]any)
+		b, _ := flags["b"].(map[string]any)
+		if b["id"] != float64(1) || a["id"] == nil || a["id"] == b["id"] {
+			t.Errorf("flag ids a=%v b=%v, want b=1 and a a different id", a["id"], b["id"])
+		}
+		list := tc.Get("/api/early_access_features/?token=phc_k").JSONMap()["earlyAccessFeatures"].([]any)
+		ids := map[any]bool{}
+		for _, f := range list {
+			ids[f.(map[string]any)["id"]] = true
+		}
+		if len(list) != 2 || !ids["eaf_000001"] || !ids["eaf_000002"] {
+			t.Errorf("feature ids = %v, want eaf_000001 (supplied) and eaf_000002 (generated)", ids)
 		}
 	})
 

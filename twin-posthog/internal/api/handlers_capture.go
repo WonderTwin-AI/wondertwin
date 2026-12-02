@@ -564,7 +564,7 @@ var earlyAccessStages = map[string]bool{
 // about the vendor. Flags replace all flags, as POST /admin/feature-flags
 // does; features replace all features. The whole body is checked before
 // anything is stored, so a bad record seeds nothing. A feature with no id gets
-// eaf_NNNNNN by position and one with no created_at gets the emulator clock.
+// the next free eaf_NNNNNN and one with no created_at gets the emulator clock.
 func (h *Handler) AdminSeed(w http.ResponseWriter, r *http.Request) {
 	var req seedRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -573,20 +573,42 @@ func (h *Handler) AdminSeed(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.FeatureFlags != nil {
+		keys := map[string]bool{}
+		ids := map[int]bool{}
 		for i, f := range *req.FeatureFlags {
-			if f.Key == "" {
+			switch {
+			case f.Key == "":
 				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("feature_flags[%d]: key is required", i))
 				return
+			case keys[f.Key]:
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("feature_flags[%d]: key %q is used twice", i, f.Key))
+				return
+			case f.ID != 0 && ids[f.ID]:
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("feature_flags[%d]: id %d is used twice", i, f.ID))
+				return
 			}
+			keys[f.Key] = true
+			ids[f.ID] = true
 		}
 	}
 	var features []store.EarlyAccessFeature
 	if req.EarlyAccessFeature != nil {
 		now := h.store.Clock.Now().Format(time.RFC3339)
+		supplied := map[string]bool{}
+		for _, f := range *req.EarlyAccessFeature {
+			supplied[f.ID] = true
+		}
 		seen := map[string]bool{}
+		next := 0
 		for i, f := range *req.EarlyAccessFeature {
 			if f.ID == "" {
-				f.ID = fmt.Sprintf("eaf_%06d", i+1)
+				for {
+					next++
+					f.ID = fmt.Sprintf("eaf_%06d", next)
+					if !supplied[f.ID] {
+						break
+					}
+				}
 			}
 			if f.CreatedAt == "" {
 				f.CreatedAt = now
