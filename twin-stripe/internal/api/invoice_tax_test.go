@@ -35,7 +35,7 @@ func manualInvoiceRates(t *testing.T, rates []taxRateSpec, amounts ...int) map[s
 	for _, a := range amounts {
 		stripePost(tc, fmt.Sprintf("/v1/invoiceitems?customer=%s&amount=%d&currency=usd", cus, a), nil).AssertStatus(200)
 	}
-	path := "/v1/invoices?customer=" + cus
+	path := "/v1/invoices?customer=" + cus + "&pending_invoice_items_behavior=include"
 	for i, id := range ids {
 		path += fmt.Sprintf("&default_tax_rates[%d]=%s", i, id)
 	}

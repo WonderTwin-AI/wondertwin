@@ -429,15 +429,18 @@ type InvoiceLines struct {
 
 // InvoiceLine represents a line item on an invoice.
 type InvoiceLine struct {
-	ID          string       `json:"id"`
-	Object      string       `json:"object"`
-	Amount      int64        `json:"amount"`
-	Currency    string       `json:"currency"`
-	Description string       `json:"description,omitempty"`
-	Price       *Price       `json:"price,omitempty"`
-	Quantity    int64        `json:"quantity,omitempty"`
-	Period      *Period      `json:"period,omitempty"`
-	Type        string       `json:"type"` // subscription or invoiceitem
+	ID          string  `json:"id"`
+	Object      string  `json:"object"`
+	Amount      int64   `json:"amount"`
+	Currency    string  `json:"currency"`
+	Description string  `json:"description,omitempty"`
+	Price       *Price  `json:"price,omitempty"`
+	Quantity    int64   `json:"quantity,omitempty"`
+	Period      *Period `json:"period,omitempty"`
+	Type        string  `json:"type"` // subscription or invoiceitem
+	// InvoiceItem is the item an invoiceitem line bills, in the pre-basil
+	// shape the lines are served in.
+	InvoiceItem string       `json:"invoice_item,omitempty"`
 	Taxes       []InvoiceTax `json:"taxes,omitempty"`
 
 	// PriceTaxBehavior is the tax_behavior of the price a line bills, read by

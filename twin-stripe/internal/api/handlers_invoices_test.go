@@ -153,8 +153,8 @@ func TestPendingInvoiceItemsAttachedOnCreate(t *testing.T) {
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=1000&currency=usd&description=Item+One", nil).AssertStatus(200)
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=2500&currency=usd&description=Item+Two", nil).AssertStatus(200)
 
-	// Create an invoice — pending items should be attached.
-	resp = stripePost(tc, "/v1/invoices?customer="+custID, nil)
+	// Create an invoice that asks for the pending items.
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include", nil)
 	resp.AssertStatus(200)
 	inv := resp.JSONMap()
 
@@ -248,7 +248,7 @@ func TestInvoicePaySetsAmountFields(t *testing.T) {
 
 	stripePost(tc, "/v1/invoiceitems?customer="+custID+"&amount=5000&currency=usd", nil).AssertStatus(200)
 
-	resp = stripePost(tc, "/v1/invoices?customer="+custID, nil)
+	resp = stripePost(tc, "/v1/invoices?customer="+custID+"&pending_invoice_items_behavior=include", nil)
 	resp.AssertStatus(200)
 	invID := resp.JSONMap()["id"].(string)
 

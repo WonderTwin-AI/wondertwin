@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -45,53 +46,39 @@ func (h *Handler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 		inv.CollectionMethod = cm
 	}
 
-	// Attach pending invoice items for this customer.
-	pendingItems := h.store.InvoiceItems.Filter(func(_ string, ii store.InvoiceItem) bool {
-		return ii.Customer == customer && ii.Invoice == ""
-	})
-	var lines []store.InvoiceLine
-	var total int64
-	for i, ii := range pendingItems {
-		lines = append(lines, store.InvoiceLine{
-			ID:          id + "_il_" + strconv.Itoa(i),
-			Object:      "line_item",
-			Amount:      ii.Amount,
-			Currency:    ii.Currency,
-			Description: ii.Description,
-			Quantity:    ii.Quantity,
-			Type:        "invoiceitem",
+	// Stripe leaves a customer's pending invoice items pending unless the
+	// request asks for them; then they join the draft like any other item.
+	inv.Lines = &store.InvoiceLines{Object: "list", Data: []store.InvoiceLine{}, URL: "/v1/invoices/" + id + "/lines"}
+	if r.FormValue("pending_invoice_items_behavior") == "include" {
+		pending := h.store.InvoiceItems.Filter(func(_ string, ii store.InvoiceItem) bool {
+			return ii.Customer == customer && ii.Invoice == ""
 		})
-		total += ii.Amount
-		// Mark as attached.
-		ii.Invoice = id
-		h.store.InvoiceItems.Set(ii.ID, ii)
+		sort.Slice(pending, func(i, j int) bool {
+			if pending[i].Created != pending[j].Created {
+				return pending[i].Created < pending[j].Created
+			}
+			return pending[i].ID < pending[j].ID
+		})
+		for _, ii := range pending {
+			ii.Invoice = id
+			h.store.InvoiceItems.Set(ii.ID, ii)
+			addItemLine(&inv, ii)
+		}
 	}
 
-	inv.Lines = &store.InvoiceLines{Object: "list", Data: lines, URL: "/v1/invoices/" + id + "/lines"}
-	inv.Subtotal = total
-
 	// Apply discount if coupon provided.
-	var discountAmount int64
 	if couponID := r.FormValue("discounts[0][coupon]"); couponID != "" {
 		coup, ok := h.store.Coupons.Get(couponID)
 		if !ok {
 			stripeError(w, http.StatusBadRequest, "invalid_request_error", "resource_missing", "No such coupon: "+couponID)
 			return
 		}
-		if coup.PercentOff > 0 {
-			discountAmount = int64(float64(total) * coup.PercentOff / 100)
-		} else if coup.AmountOff > 0 {
-			discountAmount = coup.AmountOff
-			if discountAmount > total {
-				discountAmount = total
-			}
-		}
 		coup.TimesRedeemed++
 		h.store.Coupons.Set(couponID, coup)
 
 		d := h.newDiscount(coup, customer, "", id)
 		inv.Discounts = []string{d.ID}
-		inv.TotalDiscountAmounts = []store.DiscountAmount{{Amount: discountAmount, Discount: d.ID}}
+		inv.TotalDiscountAmounts = []store.DiscountAmount{{Amount: couponDiscount(coup, inv.Subtotal), Discount: d.ID}}
 	}
 
 	// Apply default tax rates if provided.
@@ -353,8 +340,98 @@ func (h *Handler) CreateInvoiceItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var inv store.Invoice
+	if ii.Invoice != "" {
+		var ok bool
+		if inv, ok = h.editableInvoiceFor(w, ii.Invoice, customer); !ok {
+			return
+		}
+	}
+
 	h.store.InvoiceItems.Set(id, ii)
+	if ii.Invoice != "" {
+		addItemLine(&inv, ii)
+		h.recomputeInvoice(&inv)
+		h.store.Invoices.Set(inv.ID, inv)
+		h.emitEvent("invoice.updated", mapFromJSON(inv))
+	}
 	twincore.JSON(w, http.StatusOK, ii)
+}
+
+// editableInvoiceFor returns the draft invoice an invoice item for customer
+// may join, or writes the error Stripe gives: a missing invoice, another
+// customer's invoice, or one that is no longer a draft (lifecycle-011).
+func (h *Handler) editableInvoiceFor(w http.ResponseWriter, invoiceID, customer string) (store.Invoice, bool) {
+	inv, ok := h.store.Invoices.Get(invoiceID)
+	if !ok {
+		writeError(w, http.StatusBadRequest, apiError{Type: "invalid_request_error", Code: "resource_missing", Message: "No such invoice: '" + invoiceID + "'", Param: "invoice"})
+		return inv, false
+	}
+	if inv.Customer != customer {
+		stripeError(w, http.StatusBadRequest, "invalid_request_error", "",
+			"Invoice ownership does not match customer "+customer+".")
+		return inv, false
+	}
+	if inv.Status != "draft" {
+		writeError(w, http.StatusBadRequest, apiError{Type: "invalid_request_error", Code: "invoice_not_editable", Message: "This invoice is no longer editable.", Param: "invoice"})
+		return inv, false
+	}
+	return inv, true
+}
+
+// addItemLine adds the line billing ii to inv. Stripe lists the newest
+// line first.
+func addItemLine(inv *store.Invoice, ii store.InvoiceItem) {
+	line := store.InvoiceLine{
+		ID:          inv.ID + "_il_" + ii.ID,
+		Object:      "line_item",
+		Amount:      ii.Amount,
+		Currency:    ii.Currency,
+		Description: ii.Description,
+		Quantity:    ii.Quantity,
+		Type:        "invoiceitem",
+		InvoiceItem: ii.ID,
+	}
+	if inv.Lines == nil {
+		inv.Lines = &store.InvoiceLines{Object: "list", URL: "/v1/invoices/" + inv.ID + "/lines"}
+	}
+	inv.Lines.Data = append([]store.InvoiceLine{line}, inv.Lines.Data...)
+	inv.Subtotal += ii.Amount
+}
+
+// removeItemLine drops the line billing item itemID from inv.
+func removeItemLine(inv *store.Invoice, itemID string) {
+	if inv.Lines == nil {
+		return
+	}
+	kept := inv.Lines.Data[:0]
+	for _, l := range inv.Lines.Data {
+		if l.Type == "invoiceitem" && l.InvoiceItem == itemID {
+			inv.Subtotal -= l.Amount
+			continue
+		}
+		kept = append(kept, l)
+	}
+	inv.Lines.Data = kept
+}
+
+// recomputeInvoice re-derives a draft's discount, tax and totals after its
+// lines change.
+func (h *Handler) recomputeInvoice(inv *store.Invoice) {
+	if len(inv.TotalDiscountAmounts) > 0 {
+		if coup, did := h.firstCoupon(inv.Discounts); coup != nil {
+			inv.TotalDiscountAmounts = []store.DiscountAmount{{Amount: couponDiscount(*coup, inv.Subtotal), Discount: did}}
+		}
+	}
+	h.applyInvoiceTax(inv)
+}
+
+// couponDiscount is what coup takes off subtotal.
+func couponDiscount(coup store.Coupon, subtotal int64) int64 {
+	if coup.PercentOff > 0 {
+		return int64(float64(subtotal) * coup.PercentOff / 100)
+	}
+	return min(coup.AmountOff, subtotal)
 }
 
 func (h *Handler) GetInvoiceItem(w http.ResponseWriter, r *http.Request) {
@@ -369,10 +446,25 @@ func (h *Handler) GetInvoiceItem(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) DeleteInvoiceItem(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if !h.store.InvoiceItems.Delete(id) {
+	ii, ok := h.store.InvoiceItems.Get(id)
+	if !ok {
 		stripeError(w, http.StatusNotFound, "invalid_request_error", "resource_missing", "No such invoiceitem: "+id)
 		return
 	}
+	if ii.Invoice != "" {
+		if inv, ok := h.store.Invoices.Get(ii.Invoice); ok {
+			if inv.Status != "draft" {
+				stripeError(w, http.StatusBadRequest, "invalid_request_error", "",
+					"Can't delete an invoice item that is attached to an invoice that is no longer editable")
+				return
+			}
+			removeItemLine(&inv, id)
+			h.recomputeInvoice(&inv)
+			h.store.Invoices.Set(inv.ID, inv)
+			h.emitEvent("invoice.updated", mapFromJSON(inv))
+		}
+	}
+	h.store.InvoiceItems.Delete(id)
 	twincore.JSON(w, http.StatusOK, map[string]any{"id": id, "object": "invoiceitem", "deleted": true})
 }
 
