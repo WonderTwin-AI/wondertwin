@@ -1,0 +1,10 @@
+{
+  "name": "posthog-sdk-smoke-js",
+  "private": true,
+  "type": "module",
+  "description": "Test-only: drives posthog-js in a jsdom window against the PostHog app emulator. Installed into scratch space by ../run.sh, never into the tree.",
+  "dependencies": {
+    "jsdom": "31.0.1",
+    "posthog-js": "1.456.7"
+  }
+}

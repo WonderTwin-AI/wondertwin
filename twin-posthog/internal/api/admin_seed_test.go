@@ -46,11 +46,16 @@ func TestAdminSeed(t *testing.T) {
 		if len(list) != 2 {
 			t.Fatalf("public list has %d features, want 2", len(list))
 		}
-		if first := list[0].(map[string]any); first["id"] != "custom" {
-			t.Errorf("first id = %v, want custom (id order)", first["id"])
+		if first := list[0].(map[string]any); first["name"] != "Dark mode" || first["stage"] != "alpha" {
+			t.Errorf("first feature = %v, want Dark mode (id order: custom before eaf_000001)", first)
 		}
-		if second := list[1].(map[string]any); second["id"] != "eaf_000001" || second["created_at"] == "" {
-			t.Errorf("seeded feature = %v, want a generated id and created_at", second)
+		if second := list[1].(map[string]any); second["name"] != "New nav" || second["flagKey"] != "new-nav" {
+			t.Errorf("second feature = %v, want New nav attached to new-nav", second)
+		}
+		state := tc.Get("/admin/state").JSONMap()["early_access_features"].(map[string]any)
+		generated, ok := state["eaf_000001"].(map[string]any)
+		if !ok || generated["created_at"] == "" {
+			t.Errorf("state = %v, want eaf_000001 with a created_at from the clock", state)
 		}
 	})
 
@@ -119,13 +124,9 @@ func TestAdminSeed(t *testing.T) {
 		if b["id"] != float64(1) || a["id"] == nil || a["id"] == b["id"] {
 			t.Errorf("flag ids a=%v b=%v, want b=1 and a a different id", a["id"], b["id"])
 		}
-		list := tc.Get("/api/early_access_features/?token=phc_k").JSONMap()["earlyAccessFeatures"].([]any)
-		ids := map[any]bool{}
-		for _, f := range list {
-			ids[f.(map[string]any)["id"]] = true
-		}
-		if len(list) != 2 || !ids["eaf_000001"] || !ids["eaf_000002"] {
-			t.Errorf("feature ids = %v, want eaf_000001 (supplied) and eaf_000002 (generated)", ids)
+		stored := tc.Get("/admin/state").JSONMap()["early_access_features"].(map[string]any)
+		if len(stored) != 2 || stored["eaf_000001"] == nil || stored["eaf_000002"] == nil {
+			t.Errorf("feature ids = %v, want eaf_000001 (supplied) and eaf_000002 (generated)", stored)
 		}
 	})
 

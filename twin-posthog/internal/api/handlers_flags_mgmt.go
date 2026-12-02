@@ -365,51 +365,64 @@ func (h *Handler) DeleteFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusMethodNotAllowed)
 }
 
+// publicEarlyAccessStages are the stages the public list returns when the
+// request names none. INFERENCE: taken from the stage union of posthog-js's
+// EarlyAccessFeature type (concept, alpha, beta); the vendor's default was
+// not observed. A request can name others with repeated stage= parameters,
+// which posthog-js builds from its stages argument (general-availability is
+// valid there); draft and archived features are never listed.
+var publicEarlyAccessStages = []string{"concept", "alpha", "beta"}
+
 // ListEarlyAccessFeatures handles GET /api/early_access_features/?token=, the
 // public list posthog-js reads (D7, ph-br-012). With a token it answers 200
 // {earlyAccessFeatures: [...]}, observed empty for a project with none
-// (obs-007, 2026-11-16). The emulator lists every feature the store holds in
-// id order, each with the catalog's fields and a minimal view of the flag it
-// is attached to.
+// (obs-007, 2026-11-16). The emulator lists the features the store holds, in
+// id order.
 //
-// INFERENCE, not observed: the body of a non-empty list (the fields follow
-// the OpenAPI EarlyAccessFeature schema, not a captured public response),
-// whether the vendor hides draft or archived features, and the answer to a
-// missing token. A missing token answers the project key error the capture
-// routes use. The token is not checked against a project; any non-empty
-// token is accepted, as on the other routes.
+// Each feature is the shape posthog-js hands its callback (the
+// EarlyAccessFeature type in @posthog/types, which getEarlyAccessFeatures
+// passes through unchanged): name, description, stage, documentationUrl,
+// imageUrl, payload and flagKey. INFERENCE, not observed: that the vendor's
+// public body has exactly these keys, which stages it lists by default, and
+// the answer to a missing token (the project key error the capture routes
+// use). The token is not checked against a project; any non-empty token is
+// accepted, as on the other routes.
 func (h *Handler) ListEarlyAccessFeatures(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("token") == "" {
 		noKeyError(w)
 		return
 	}
-	flags := h.store.GetFeatureFlags()
+	stages := r.URL.Query()["stage"]
+	if len(stages) == 0 {
+		stages = publicEarlyAccessStages
+	}
+	listed := map[string]bool{}
+	for _, st := range stages {
+		listed[st] = true
+	}
+
 	features := h.store.ListEarlyAccessFeatures()
 	out := make([]map[string]any, 0, len(features))
 	for _, f := range features {
-		flag := map[string]any{"key": f.FlagKey}
-		if fl, ok := flags[f.FlagKey]; ok {
-			flag = map[string]any{
-				"id":      fl.ID,
-				"key":     fl.Key,
-				"name":    fl.Name,
-				"active":  fl.Enabled,
-				"deleted": fl.Deleted,
-			}
+		if !listed[f.Stage] || f.Stage == "draft" || f.Stage == "archived" {
+			continue
+		}
+		var docURL any
+		if f.DocumentationURL != "" {
+			docURL = f.DocumentationURL
 		}
 		payload := f.Payload
 		if payload == nil {
 			payload = map[string]any{}
 		}
 		out = append(out, map[string]any{
-			"id":                f.ID,
-			"name":              f.Name,
-			"description":       f.Description,
-			"stage":             f.Stage,
-			"documentation_url": f.DocumentationURL,
-			"feature_flag":      flag,
-			"payload":           payload,
-			"created_at":        f.CreatedAt,
+			"name":             f.Name,
+			"description":      f.Description,
+			"stage":            f.Stage,
+			"documentationUrl": docURL,
+			"imageUrl":         nil,
+			"payload":          payload,
+			"flagKey":          f.FlagKey,
 		})
 	}
 	twincore.JSON(w, http.StatusOK, map[string]any{"earlyAccessFeatures": out})
