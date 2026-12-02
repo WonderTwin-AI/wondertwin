@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -589,6 +590,107 @@ func (h *Handler) AdminSetFeatureFlags(w http.ResponseWriter, r *http.Request) {
 	twincore.JSON(w, http.StatusOK, map[string]any{
 		"status": "set",
 		"flags":  h.store.GetFeatureFlags(),
+	})
+}
+
+// seedRequest is the body of POST /admin/seed. A key left out leaves that
+// part of the state alone; a key present replaces it.
+type seedRequest struct {
+	FeatureFlags       *[]store.FeatureFlag        `json:"feature_flags"`
+	EarlyAccessFeature *[]store.EarlyAccessFeature `json:"early_access_features"`
+}
+
+// earlyAccessStages is the vendor's stage enum (OpenAPI StageEnum).
+var earlyAccessStages = map[string]bool{
+	"draft": true, "concept": true, "alpha": true, "beta": true,
+	"general-availability": true, "archived": true,
+}
+
+// AdminSeed handles POST /admin/seed, the one call a test makes to set up
+// evaluation without the Management routes: full flag records (filters,
+// variants, payloads, ids) and early access features. It is a test affordance
+// of the emulator with no vendor equivalent, so nothing here is INFERENCE
+// about the vendor. Flags replace all flags, as POST /admin/feature-flags
+// does; features replace all features. The whole body is checked before
+// anything is stored, so a bad record seeds nothing. A feature with no id gets
+// the next free eaf_NNNNNN and one with no created_at gets the emulator clock.
+func (h *Handler) AdminSeed(w http.ResponseWriter, r *http.Request) {
+	var req seedRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		twincore.Error(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+
+	if req.FeatureFlags != nil {
+		keys := map[string]bool{}
+		ids := map[int]bool{}
+		for i, f := range *req.FeatureFlags {
+			switch {
+			case f.Key == "":
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("feature_flags[%d]: key is required", i))
+				return
+			case keys[f.Key]:
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("feature_flags[%d]: key %q is used twice", i, f.Key))
+				return
+			case f.ID != 0 && ids[f.ID]:
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("feature_flags[%d]: id %d is used twice", i, f.ID))
+				return
+			}
+			keys[f.Key] = true
+			ids[f.ID] = true
+		}
+	}
+	var features []store.EarlyAccessFeature
+	if req.EarlyAccessFeature != nil {
+		now := h.store.Clock.Now().Format(time.RFC3339)
+		supplied := map[string]bool{}
+		for _, f := range *req.EarlyAccessFeature {
+			supplied[f.ID] = true
+		}
+		seen := map[string]bool{}
+		next := 0
+		for i, f := range *req.EarlyAccessFeature {
+			if f.ID == "" {
+				for {
+					next++
+					f.ID = fmt.Sprintf("eaf_%06d", next)
+					if !supplied[f.ID] {
+						break
+					}
+				}
+			}
+			if f.CreatedAt == "" {
+				f.CreatedAt = now
+			}
+			switch {
+			case f.Name == "":
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("early_access_features[%d]: name is required", i))
+				return
+			case f.FlagKey == "":
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("early_access_features[%d]: flag_key is required", i))
+				return
+			case !earlyAccessStages[f.Stage]:
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("early_access_features[%d]: stage %q is not one of draft, concept, alpha, beta, general-availability, archived", i, f.Stage))
+				return
+			case seen[f.ID]:
+				twincore.Error(w, http.StatusBadRequest, fmt.Sprintf("early_access_features[%d]: id %q is used twice", i, f.ID))
+				return
+			}
+			seen[f.ID] = true
+			features = append(features, f)
+		}
+	}
+
+	if req.FeatureFlags != nil {
+		h.store.SetFeatureFlags(*req.FeatureFlags)
+	}
+	if req.EarlyAccessFeature != nil {
+		h.store.SetEarlyAccessFeatures(features)
+	}
+	twincore.JSON(w, http.StatusOK, map[string]any{
+		"status":                "seeded",
+		"feature_flags":         len(h.store.GetFeatureFlags()),
+		"early_access_features": len(h.store.ListEarlyAccessFeatures()),
 	})
 }
 

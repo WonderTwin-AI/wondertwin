@@ -57,6 +57,16 @@ func (s *MemoryStore) SetEarlyAccessFeature(f EarlyAccessFeature) {
 	s.earlyAccess[f.ID] = f
 }
 
+// SetEarlyAccessFeatures replaces every early access feature.
+func (s *MemoryStore) SetEarlyAccessFeatures(features []EarlyAccessFeature) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.earlyAccess = make(map[string]EarlyAccessFeature, len(features))
+	for _, f := range features {
+		s.earlyAccess[f.ID] = f
+	}
+}
+
 // ListEarlyAccessFeatures returns the features in id order.
 func (s *MemoryStore) ListEarlyAccessFeatures() []EarlyAccessFeature {
 	s.mu.RLock()
@@ -104,10 +114,12 @@ func (s *MemoryStore) SetFeatureFlags(flags []FeatureFlag) {
 	defer s.mu.Unlock()
 	s.FeatureFlags = make(map[string]FeatureFlag, len(flags))
 	for _, f := range flags {
+		s.noteFlagIDLocked(f.ID)
+	}
+	for _, f := range flags {
 		if f.ID == 0 {
 			f.ID = s.nextFlagIDLocked()
 		}
-		s.noteFlagIDLocked(f.ID)
 		s.FeatureFlags[f.Key] = f
 	}
 }
