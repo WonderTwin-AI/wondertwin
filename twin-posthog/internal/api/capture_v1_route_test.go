@@ -106,6 +106,18 @@ func TestCaptureV1(t *testing.T) {
 		}
 	})
 
+	t.Run("an event without options and without properties is stored (ph-br-015)", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		ev := `{"event":"pv","uuid":"` + routeUUID1 + `","distinct_id":"u1","timestamp":"` + routeTime + `"}`
+		resp := postV1(t, srv.URL, `{"created_at":"`+routeTime+`","batch":[`+ev+`]}`, nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(bodyOf(t, resp), routeUUID1) {
+			t.Fatalf("status %d, want 200 with the uuid", resp.StatusCode)
+		}
+		if n := storedEventCount(t, srv.URL); n != 1 {
+			t.Errorf("%d events stored, want 1", n)
+		}
+	})
+
 	t.Run("an all-zeros uuid is accepted ok (ph-br-003)", func(t *testing.T) {
 		srv, _ := setupPostHog(t)
 		zero := "00000000-0000-0000-0000-000000000000"

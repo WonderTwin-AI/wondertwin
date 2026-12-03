@@ -48,10 +48,10 @@
     },
     {
       "route": "POST /i/v1/analytics/events, required event fields",
-      "posthog": "Accepts an event without options and without properties, and requires uuid and timestamp (observed 2026-12-02, ph-br-015)",
-      "app_emulator": "Requires event, uuid, distinct_id, timestamp, properties and options on every batch element; a missing properties or options answers 400 request_parsing_error 'Failed to parse request body: batch[N].properties is missing.' or 'batch[N].options is missing.' and rejects the whole request",
-      "reason": "The emulator's validation was read from the capture service source and README before the vendor was observed; a client that omits options or properties is refused by the emulator and not by PostHog",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s09; quirks ph-br-015, ph-br-016"
+      "posthog": "Requires uuid and timestamp on every batch element (400 request_parsing_error naming batch[N].uuid or batch[N].timestamp) and event (ph-br-001); accepts an event without options and without properties (observed 2026-12-02, ph-br-015). Whether distinct_id is required was not observed",
+      "app_emulator": "Accepts an event without options and without properties and stores an absent properties as an empty map. Requires event, uuid, distinct_id and timestamp; a missing one answers 400 request_parsing_error 'Failed to parse request body: batch[N].<key> is missing.' and rejects the whole request. The requirement on distinct_id is inferred from the capture service source",
+      "reason": "distinct_id's requirement was not observed against the vendor, so the emulator keeps the rule it was built with; the vendor's wording for a missing uuid or timestamp names the key as the emulator does",
+      "decision": "posthog-bp2 s02, research/twins/posthog/build-plans/posthog-bp2.json; quirks ph-br-001, ph-br-015, ph-br-016"
     },
     {
       "route": "OPTIONS preflight on the capture, flags and config routes",
