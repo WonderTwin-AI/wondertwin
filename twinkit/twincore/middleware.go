@@ -189,8 +189,7 @@ type Middleware struct {
 	TokenRegistry *TokenRegistry
 
 	// CORSAllowHeaders replaces the default Access-Control-Allow-Headers list
-	// when set. A twin whose clients send vendor headers (posthog-js and the
-	// PostHog SDKs) sets it so a browser preflight for those headers passes.
+	// when set, so a browser preflight for a twin's vendor headers passes.
 	CORSAllowHeaders string
 
 	// CORSEchoRequest makes the middleware answer as a vendor that reflects
@@ -198,9 +197,9 @@ type Middleware struct {
 	// Origin gets that Origin back with Access-Control-Allow-Credentials true
 	// (and Vary: Origin), a preflight answers 200 with an empty body and
 	// echoes Access-Control-Request-Headers verbatim, so any header is
-	// allowed. Off by default, so no other twin's answer changes. The
-	// preflight falls back to CORSAllowHeaders (or the default list) when the
-	// request names no headers, and Allow-Origin is * when there is no Origin.
+	// allowed. Off by default, so no other twin's answer changes. A preflight
+	// naming no headers carries no Allow-Headers, and Allow-Origin is * when
+	// there is no Origin.
 	CORSEchoRequest bool
 }
 
@@ -259,14 +258,9 @@ func (m *Middleware) echoCORS(w http.ResponseWriter, r *http.Request, next http.
 		return
 	}
 	h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-	allow := r.Header.Get("Access-Control-Request-Headers")
-	if allow == "" {
-		allow = m.CORSAllowHeaders
+	if allow := r.Header.Get("Access-Control-Request-Headers"); allow != "" {
+		h.Set("Access-Control-Allow-Headers", allow)
 	}
-	if allow == "" {
-		allow = defaultCORSAllowHeaders
-	}
-	h.Set("Access-Control-Allow-Headers", allow)
 	h.Set("Access-Control-Max-Age", "3600")
 	w.WriteHeader(http.StatusOK)
 }

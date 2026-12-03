@@ -594,13 +594,17 @@ func TestCORSEchoRequest(t *testing.T) {
 		}
 	})
 
-	t.Run("preflight naming no headers falls back to the configured list", func(t *testing.T) {
+	t.Run("preflight naming no headers advertises none", func(t *testing.T) {
 		mw := NewMiddleware(&Config{}, slog.Default())
 		mw.CORSEchoRequest = true
 		mw.CORSAllowHeaders = "X-Custom"
-		rec := serve(mw.CORS(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})), http.MethodOptions, nil)
-		if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "X-Custom" {
-			t.Errorf("allow headers = %q, want X-Custom", got)
+		rec := serve(mw.CORS(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})), http.MethodOptions,
+			map[string]string{"Origin": "http://localhost:3000"})
+		if rec.Code != http.StatusOK {
+			t.Errorf("status %d, want 200", rec.Code)
+		}
+		if got, ok := rec.Header()["Access-Control-Allow-Headers"]; ok {
+			t.Errorf("allow headers = %q, want absent", got)
 		}
 	})
 
