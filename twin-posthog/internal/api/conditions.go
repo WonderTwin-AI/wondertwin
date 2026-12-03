@@ -120,10 +120,14 @@ func matchAllProperties(props []map[string]any, person map[string]any) bool {
 // gte, lt and lte. A cohort or flag property, an unknown operator, a missing
 // key (except for is_not_set) and an invalid regular expression do not match.
 //
-// INFERENCE, not observed on the vendor service: exact and is_not compare
-// values as the SDK does (case-sensitive, a list value matches any member);
-// the ordered operators accept numbers and numeric strings; is_not_set
-// matches an absent key. The date and semver operators are not modelled.
+// Observed on the vendor service (ph-br-024, 2026-12-02): exact compares
+// strings case-insensitively, a list value matching any member the same way,
+// and is_not matches when the property is absent.
+//
+// INFERENCE, not observed: is_not mirrors exact, so it is case-insensitive
+// too; the ordered operators accept numbers and numeric strings; is_not_set
+// matches an absent key; not_icontains on an absent key does not match. The
+// date and semver operators are not modelled.
 func matchProperty(prop map[string]any, person map[string]any) bool {
 	if t, _ := prop["type"].(string); t == "cohort" || t == "flag" {
 		return false
@@ -138,7 +142,9 @@ func matchProperty(prop map[string]any, person map[string]any) bool {
 		return !present || actual == nil
 	}
 	if !present {
-		return false
+		// is_not on an absent property matches (ph-br-024, observed
+		// 2026-12-02); every other operator but is_not_set does not.
+		return operator == "is_not"
 	}
 	want := prop["value"]
 	switch operator {
@@ -178,9 +184,10 @@ func matchProperty(prop map[string]any, person map[string]any) bool {
 	return false
 }
 
-// equalOrIn is the SDK's exact comparison: a list value matches when any
+// equalOrIn is the vendor's exact comparison: a list value matches when any
 // member equals the user's value, otherwise the two values must be equal.
-// Objects and lists never equal anything.
+// Two strings are equal when they match ignoring case (ph-br-024). Objects
+// and lists never equal anything.
 func equalOrIn(want, actual any) bool {
 	if list, ok := want.([]any); ok {
 		for _, w := range list {
@@ -196,6 +203,11 @@ func equalOrIn(want, actual any) bool {
 func scalarEqual(a, b any) bool {
 	if !isScalar(a) || !isScalar(b) {
 		return false
+	}
+	if as, ok := a.(string); ok {
+		if bs, ok := b.(string); ok {
+			return strings.EqualFold(as, bs)
+		}
 	}
 	return a == b
 }
