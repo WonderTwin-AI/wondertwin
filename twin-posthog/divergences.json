@@ -1,7 +1,7 @@
 {
   "app_emulator": "twin-posthog",
   "references": {
-    "docs": "posthog.com/docs and the PostHog OpenAPI spec 1.0.0 as served 2026-05-08; capture service source pinned 2026-11-16; probes of 2026-11-16 (sandbox)",
+    "docs": "posthog.com/docs and the PostHog OpenAPI spec 1.0.0 as served 2026-05-08; capture service source pinned 2026-11-16; probes of 2026-11-16 and 2026-12-02 (sandbox)",
     "sdks": [
       "posthog-go v1.44.1",
       "posthog-python 7.91.1",
@@ -9,7 +9,7 @@
       "posthog-js 1.456.7"
     ]
   },
-  "status": "Declared at the close of posthog-bp1 under the operator's accepted MVP defaults. Entries marked not observed rest on SDK source and are settled by the live checks listed in the plan's hand-off, run only after the operator confirms the token's project.",
+  "status": "Declared at the close of posthog-bp1 under the operator's accepted MVP defaults. The live checks ran on 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); entries now state what PostHog was observed to do. Where the emulator still differs, the reason says so; the unobserved items are rate limits and quota, errorsWhileComputingFlags and holdout groups, the 20 MB body limit, EU hosts, real cohorts, group-aggregated flags, encrypted payloads stored encrypted and the timestamp format.",
   "divergences": [
     {
       "route": "capture routes, read-back after accepting an event",
@@ -33,32 +33,46 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; review fix 072c2a05; quirk ph-ref-013"
     },
     {
+      "route": "POST /batch/, legacy batch bodies and unknown tokens",
+      "posthog": "Accepts a top-level JSON array of events on /batch/ (200, stored); a {batch} body with no api_key anywhere is 400 'failed to hydrate events from request: non-engage request missing event name attribute', not 401; a body that is not JSON is 400 'failed to parse request: expected ident at line 1 column 2'; an event with an unknown phc_ token on /i/v0/e/ is answered 200 Ok and not stored; one invalid event rejects the whole batch and a gzip body with no Content-Encoding is decoded on /e/ (observed 2026-12-02, ph-br-017)",
+      "app_emulator": "Refuses a top-level array on /batch/ with 400 'failed to parse request: ...'; answers a {batch} body with no api_key 401 'event submitted without an api_key'; the parse error text after 'failed to parse request: ' is Go's, not the vendor's; stores an event under any well-formed token. It rejects the whole batch for one invalid event and decodes unmarked gzip, as PostHog does",
+      "reason": "The emulator was built before these were observed; whether to change it is an operator decision, not part of this docs update",
+      "decision": "live checks 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); quirk ph-br-017"
+    },
+    {
       "route": "capture routes, request body compression",
-      "posthog": "Not observed for zstd or br",
+      "posthog": "Decodes gzip, deflate (zlib and raw), zstd and br on capture v1 (each event stored; observed 2026-12-02); an unsupported encoding such as 'compress' is 415 unsupported_encoding; gzip declared on a plain body is 400 request_decoding_error 'Failed to decode request body.' (ph-br-015)",
       "app_emulator": "Decodes gzip (also gzip-js and Content-Encoding: gzip, and unmarked gzip by its magic bytes), base64 and form-wrapped bodies on every capture route, and deflate on capture v1 only. zstd and br are not decoded: the body is read as JSON and a legacy route answers 400 'failed to parse request'",
-      "reason": "No SDK the smoke drives sends zstd or br, and the vendor's handling was not observed",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s27; quirk ph-ref-013"
+      "reason": "No SDK the smoke drives sends zstd or br, and the Go standard library has neither decoder; a client that compresses with zstd or br will be refused",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s27; quirks ph-ref-013, ph-br-015"
+    },
+    {
+      "route": "POST /i/v1/analytics/events, required event fields",
+      "posthog": "Accepts an event without options and without properties, and requires uuid and timestamp (observed 2026-12-02, ph-br-015)",
+      "app_emulator": "Requires event, uuid, distinct_id, timestamp, properties and options on every batch element; a missing properties or options answers 400 request_parsing_error 'Failed to parse request body: batch[N].properties is missing.' or 'batch[N].options is missing.' and rejects the whole request",
+      "reason": "The emulator's validation was read from the capture service source and README before the vendor was observed; a client that omits options or properties is refused by the emulator and not by PostHog",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s09; quirks ph-br-015, ph-br-016"
     },
     {
       "route": "OPTIONS preflight on the capture, flags and config routes",
-      "posthog": "The vendor's allowed headers were not captured",
+      "posthog": "Answers the preflight 200 with an empty body, echoes the request Origin, sets credentials true on the ingest host, and echoes the requested headers verbatim, so any header is allowed; methods GET,POST,OPTIONS (observed 2026-12-02, ph-br-019)",
       "app_emulator": "Advertises Accept, Authorization, Content-Type, Content-Encoding, X-PostHog-Api-Key and the four PostHog-* capture v1 headers, read from the SDK sources. A browser refuses a request that sends a header outside that list",
-      "reason": "The list is INFERENCE from posthog-js, posthog-go and capture v1 requirements, confirmed by the posthog-js smoke running through a CORS-enforcing XHR",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s04; no quirk covers the vendor allowed-headers list; the four PostHog-* capture v1 headers it includes are ph-br-002"
+      "reason": "The emulator's fixed list was INFERENCE from the SDK sources before the vendor was observed; a browser that sends a header outside the list is refused by the emulator and not by PostHog",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s04; quirks ph-br-019, ph-br-002"
     },
     {
       "route": "GET /array/{token}/config",
-      "posthog": "Returns the project's full browser remote config; only the first 1500 characters were captured",
+      "posthog": "Returns the project's full browser remote config (about 5.5 KB for a project with flags and surveys): the boot keys plus conversations, errorTracking, logs, productTours, push, sdkVersion, capturePerformance as an object and surveys as a list; no token key; an unknown token is 404 with an empty body; GET /array/{token}/config.js serves a script that sets window._POSTHOG_REMOTE_CONFIG (observed 2026-12-02, ph-br-028)",
       "app_emulator": "Returns the keys posthog-js reads at boot with documented defaults for the rest (autocapture, capture settings, supportedCompression gzip and gzip-js, surveys and session recording off, empty siteApps). hasFeatureFlags is true when a flag that is not deleted exists. analytics.endpoint is the path /i/v0/e/. An empty token answers 404",
-      "reason": "The full vendor body was not captured; a later capture adds fields to the body only",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s22; quirk ph-br-012"
+      "reason": "The emulator serves the keys posthog-js reads at boot; it does not serve config.js and it answers an unknown token with its single project's config",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s22; quirks ph-br-012, ph-br-028"
     },
     {
       "route": "flag evaluation, cohort and flag-dependency properties",
-      "posthog": "Evaluates cohort membership and flag dependencies",
+      "posthog": "Evaluates cohort membership and flag dependencies; a flag_evaluates_to condition on a flag id is true when the dependency is true and no_condition_match otherwise (observed 2026-12-02, ph-br-024); creating a flag that names a cohort or flag that does not exist is 400 (ph-br-020)",
       "app_emulator": "Treats a condition set with a cohort or flag-dependency property as not matching, with the no-match reason",
-      "reason": "Cohorts and dependencies were not observed and cohort data is not modelled in the community emulator",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16; no quirk: cohort and flag-dependency evaluation was not observed"
+      "reason": "Cohort evaluation with a real cohort was not observed and cohort data is not modelled in the community emulator; the emulator does not evaluate flag dependencies, which PostHog was observed to do (ph-br-024)",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16; quirks ph-br-024, ph-br-020; cohort evaluation with a real cohort was not observed"
     },
     {
       "route": "flag evaluation, group-aggregated flags",
@@ -68,32 +82,39 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16; no quirk: group-aggregated evaluation was not observed"
     },
     {
-      "route": "flag evaluation, values not observed",
-      "posthog": "Case-sensitivity of operators, numeric-string comparison, the value of condition_index on a miss, reason strings for a disabled flag, and requestId and config_version values were not observed",
+      "route": "flag evaluation, values observed 2026-12-02",
+      "posthog": "Exact comparisons are case-insensitive (a list matches any member case-insensitively), icontains is case-insensitive, regex is case-sensitive, is_not matches an absent property, gt accepts numeric strings, lt on non-numeric strings did not match; a miss reports the index of the last condition set tried; a 0 percent rollout is out_of_rollout_bound; an empty groups list is no_group_type; inactive flags are absent from the answer; metadata.description is null (observed 2026-12-02, ph-br-023, ph-br-024)",
       "app_emulator": "Compares as posthog-python does (case-sensitive, a list value matches any member, ordered operators accept numbers and numeric strings, is_not_set matches an absent key); date and semver operators are not modelled; a miss has no condition index; the other values are fixed and documented in the code",
-      "reason": "Marked INFERENCE in the code at each site; the live checks in the hand-off list settle them",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16, s17, s18; quirks ph-br-010, ph-br-006"
+      "reason": "Marked INFERENCE in the code at each site before the vendor was observed; the emulator still compares exact case-sensitively, reports no condition index on a miss, answers no_condition_match for a 0 percent rollout, and lists inactive flags with the reason disabled",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16, s17, s18; quirks ph-br-010, ph-br-006, ph-br-023, ph-br-024"
+    },
+    {
+      "route": "GET /flags/definitions and /api/feature_flag/local_evaluation, authentication",
+      "posthog": "Needs a personal API key as the Bearer plus ?token=: the project token alone is 401 not_authenticated, a personal key without ?token= is 400 in plain text, and an unknown token is 401 authentication_failed (observed 2026-12-02, ph-br-027)",
+      "app_emulator": "Admits any non-empty Bearer, including a project token, when ?token= is present, and admits a phs_ Bearer without it; no Bearer answers 401 not_authenticated and a non-phs_ Bearer without ?token= answers 400 in plain text. Neither the key nor the token is checked",
+      "reason": "The emulator has no project registry or personal API keys to check a credential against; a project token used as the Bearer, or an unknown token, is admitted by the emulator and refused by PostHog",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s21; quirks ph-br-008, ph-br-027"
     },
     {
       "route": "GET /api/projects/{project_id}/feature_flags/, paging",
-      "posthog": "Pages the list with limit and offset",
+      "posthog": "Pages the list: the default page is 100 (next is an absolute URL), limit, offset, search and active are honoured, limit=0 answers all, and a soft-deleted flag is not listed (observed 2026-12-02, ph-br-021)",
       "app_emulator": "Answers every flag in one page with next and previous null. project_id is accepted and ignored",
-      "reason": "Paging past 100 flags was not observed; the emulator holds one project",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s12; no quirk: paging past 100 flags was not observed"
+      "reason": "The emulator holds one project and answers every flag in one page; limit, offset, search and active are ignored",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s12; quirk ph-br-021"
     },
     {
       "route": "feature flag management, create, update and read bodies",
-      "posthog": "Fills created_by from the signed-in user and returns the full record",
+      "posthog": "Fills created_by from the signed-in user (with type 'human') and returns the full record: minimal create has filters {groups: []}, status ACTIVE (also for active false), bucketing_identifier 'distinct_id', evaluation_runtime 'all', lists for features and surveys; it rejects a key with other characters, non-list groups, and a cohort or flag that does not exist with 400 (observed 2026-12-02, ph-br-020)",
       "app_emulator": "Fills created_by with a fixed deterministic user and defaults the fields not observed (INACTIVE status, empty filters mean everyone, version bump on update). Detail strings for validation errors follow the framework's standard text",
-      "reason": "The user record, error wording and defaults beyond the observed ones were not captured",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s11, s12, s13; quirk ph-br-009"
+      "reason": "The emulator fills created_by with a fixed user, defaults empty filters to match everyone, reports INACTIVE for an inactive flag, returns objects for features and surveys, and accepts all of those invalid inputs",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s11, s12, s13; quirks ph-br-009, ph-br-020"
     },
     {
       "route": "DELETE /api/projects/{project_id}/feature_flags/{id}/",
-      "posthog": "Refuses a hard delete and tells the caller to PATCH deleted:true (ph-ee-008)",
+      "posthog": "Refuses a hard delete with 405, an empty body and Allow 'GET, PUT, PATCH, DELETE, HEAD, OPTIONS', for an existing and for a missing id (observed 2026-12-02, ph-br-020)",
       "app_emulator": "Refuses a hard delete with 405 and an empty body, for a missing id as well as an existing one",
-      "reason": "The empty body is observed for an existing flag; the answer for a missing id and the absence of an Allow header are not",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s13; quirk ph-ee-008"
+      "reason": "The emulator answers the same 405 and empty body; it sends no Allow header",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s13; quirks ph-ee-008, ph-br-020"
     },
     {
       "route": "feature flags with has_encrypted_payloads",
@@ -104,24 +125,24 @@
     },
     {
       "route": "GET /api/projects/{project_id}/feature_flags/{id}/remote_config/",
-      "posthog": "Answers 404 for an ordinary flag (observed). The body for a remote configuration flag and for one with no payload was not observed",
+      "posthog": "Answers 200 with the payload as a JSON string for a remote configuration flag, 200 with an empty body for one with no payload, and 404 with an empty body for an ordinary, inactive, soft-deleted or missing flag (observed 2026-12-02, ph-br-022)",
       "app_emulator": "Answers the payload for a flag marked is_remote_configuration, decoded from JSON when it is a string; a flag with no payload answers 200 null",
-      "reason": "Not observed; marked INFERENCE",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s14; quirk ph-br-009"
+      "reason": "The emulator decodes the payload to JSON, answers 200 null for no payload, and answers the JSON 'Not found.' object on 404",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s14; quirks ph-br-009, ph-br-022"
     },
     {
       "route": "GET /api/early_access_features/",
-      "posthog": "Answers 200 {earlyAccessFeatures: []} for a project with none (observed). The body of a non-empty list, its default stages and the answer to a missing token were not observed",
+      "posthog": "Answers 200 {earlyAccessFeatures: []} for a project with none; with no token 401 missing_api_key 'Project token not provided...', with an unknown token 401 invalid_api_key 'Project token invalid...' (observed 2026-12-02, ph-br-029). The body of a non-empty list and its default stages were not observed",
       "app_emulator": "Lists seeded features in the shape posthog-js declares (name, description, stage, documentationUrl, imageUrl, payload, flagKey), concept, alpha and beta by default, stage= honoured, draft and archived never listed. A missing token answers 401 invalid_api_key. There are no early access Management routes; features are seeded through POST /admin/seed",
-      "reason": "Seeding the capability is the operator's accepted default for this build",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s23, s25; mvp.json; quirk ph-br-012"
+      "reason": "Seeding the capability is the operator's accepted default for this build; the emulator answers 401 invalid_api_key for a missing token and 200 for an unknown one",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s23, s25; mvp.json; quirks ph-br-012, ph-br-029"
     },
     {
       "route": "persons, aliases and groups",
-      "posthog": "Creates a person for every distinct id, merges persons on identify and alias, and serves persons, groups and events through the Management API and HogQL (ph-ee-009, ph-ee-016)",
+      "posthog": "Creates a person for every distinct id (the person's created_at is the event time), leaves an event with $process_person_profile false personless, merges persons on identify and alias, and serves persons, groups and events through the Management API and HogQL (observed 2026-12-02, ph-br-018; ph-ee-009, ph-ee-016)",
       "app_emulator": "Creates a person on $identify only. An alias or $anon_distinct_id joins ids to an existing person and folds a second person in; an alias for an id with no person does not create one. Properties merge from $set; $set_once and $unset are not applied. Persons, groups and events are read through /admin; the Management and HogQL routes are not modelled",
       "reason": "Persons, groups, HogQL and the rest of the Management API are the commercial emulator's surface",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; mvp.json deferred; quirks ph-ee-009, ph-ee-016"
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; mvp.json deferred; quirks ph-ee-009, ph-ee-016, ph-br-018"
     },
     {
       "route": "event timestamps",
@@ -132,10 +153,24 @@
     },
     {
       "route": "POST /capture/, /e/, /batch/, /i/v0/e/ with properties.$process_person_profile false",
-      "posthog": "Treats the event as anonymous and stores it without person properties, unless its distinct_id was ever used with an identified event, in which case it is linked to that person (ph-ee-012, hypothesis, not observed)",
+      "posthog": "Leaves the event personless: no person is created for its distinct_id (observed 2026-12-02, ph-br-018). That such an event is linked to a person when its distinct_id was used with an identified event is a hypothesis, not observed (ph-ee-012, observed in part)",
       "app_emulator": "Does not read $process_person_profile. The event is stored as sent, and its $set properties still apply to the person on $identify",
-      "reason": "Not observed; the emulator holds persons for $identify only",
-      "decision": "audit finding 1 (2026-12-02); quirk ph-ee-012"
+      "reason": "The emulator holds persons for $identify only and does not mark an event personless; the linked-person case was not observed",
+      "decision": "audit finding 1 (2026-12-02); quirks ph-ee-012, ph-br-018"
+    },
+    {
+      "route": "POST /flags/ and /decide/, missing and malformed bodies",
+      "posthog": "A missing distinct_id is 400 plain text 'The distinct_id field is missing from the request. Please include a valid identifier.' on /flags/ and on /decide/?v=3; an empty distinct_id string on /flags/ is evaluated and answers 200; a body that is not JSON is 400 plain text 'Failed to decode request: invalid JSON. Please check your request format and try again.'; an unknown phc_ token is 401 authentication_failed on both (observed 2026-12-02, ph-br-025)",
+      "app_emulator": "Answers the missing distinct_id 400 on /flags/ only; /decide/ evaluates for the empty id and answers 200. An empty distinct_id string on /flags/ is 400, not evaluated. A body that is not JSON on /flags/ is read as empty, so it answers 401 invalid_api_key, or 400 for the missing distinct_id when the key came from a header or query. An unknown token is not refused (see 'any route that takes a project key')",
+      "reason": "The emulator was built before these were observed; whether to change it is an operator decision, not part of this docs update",
+      "decision": "live checks 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); quirk ph-br-025"
+    },
+    {
+      "route": "POST /decide/ and POST /flags/ with no v, response shape",
+      "posthog": "/decide/?v=3 answers the browser config merged with the flags: featureFlags (every active flag, false included), featureFlagPayloads (only flags with a payload that evaluate true), errorsWhileComputingFlags, requestId, evaluatedAt and the config keys, with no quotaLimited; /decide/ without v answers featureFlags as a list of the enabled flag keys and no errorsWhileComputingFlags; POST /flags/ with no v answers the config merged with the flags map (observed 2026-12-02, ph-br-026)",
+      "app_emulator": "/decide/ answers {featureFlags as a map, featureFlagPayloads, errorsWhileComputingFlags, requestId, evaluatedAt, quotaLimited: []} for every v, with no config keys and no list form; /flags/ with no v answers the v2 shape with no config keys",
+      "reason": "The emulator was built before these were observed; whether to change it is an operator decision, not part of this docs update",
+      "decision": "live checks 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); quirk ph-br-026"
     },
     {
       "route": "POST /flags/, /decide/, errorsWhileComputingFlags and holdout groups",
