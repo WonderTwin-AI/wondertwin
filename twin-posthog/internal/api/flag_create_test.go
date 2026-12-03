@@ -111,20 +111,56 @@ func TestFlagCreate(t *testing.T) {
 		}
 	})
 
-	t.Run("a flag created without filters targets everyone", func(t *testing.T) {
+	t.Run("a flag created without filters holds {groups: []} (ph-br-020)", func(t *testing.T) {
 		srv, _ := setupPostHog(t)
 		_, m := postFlag(t, srv.URL, `{"key":"plain"}`)
-		groups := m["filters"].(map[string]any)["groups"].([]any)
-		if len(groups) != 1 || groups[0].(map[string]any)["rollout_percentage"] != nil {
-			t.Errorf("default filters = %v, want one group with no rollout percentage", m["filters"])
+		filters, _ := m["filters"].(map[string]any)
+		groups, isList := filters["groups"].([]any)
+		if len(filters) != 1 || !isList || len(groups) != 0 {
+			t.Errorf("default filters = %v, want {groups: []}", m["filters"])
 		}
 	})
 
-	t.Run("active false reads as INACTIVE and the default is active", func(t *testing.T) {
+	t.Run("the record carries the vendor's defaults on create (ph-br-020)", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		_, m := postFlag(t, srv.URL, `{"key":"plain"}`)
+		if m["status"] != "ACTIVE" || m["bucketing_identifier"] != "distinct_id" || m["evaluation_runtime"] != "all" ||
+			m["is_eligible_for_experiment"] != false {
+			t.Errorf("record = status %v bucketing %v runtime %v eligible %v", m["status"], m["bucketing_identifier"], m["evaluation_runtime"], m["is_eligible_for_experiment"])
+		}
+		for _, k := range []string{"features", "surveys"} {
+			if l, ok := m[k].([]any); !ok || len(l) != 0 {
+				t.Errorf("%s = %#v, want an empty list", k, m[k])
+			}
+		}
+		for _, k := range []string{"created_by", "last_modified_by"} {
+			if u, _ := m[k].(map[string]any); u["type"] != "human" {
+				t.Errorf("%s = %v, want type human", k, m[k])
+			}
+		}
+	})
+
+	t.Run("filters with groups gain aggregation_group_type_index null (ph-br-020)", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		_, m := postFlag(t, srv.URL, `{"key":"g","filters":{"groups":[{"properties":[],"rollout_percentage":100},{"properties":[],"aggregation_group_type_index":1}]}}`)
+		f := m["filters"].(map[string]any)
+		if v, has := f["aggregation_group_type_index"]; !has || v != nil {
+			t.Errorf("filters aggregation_group_type_index = %v (present %v), want null", v, has)
+		}
+		g := f["groups"].([]any)
+		if v, has := g[0].(map[string]any)["aggregation_group_type_index"]; !has || v != nil {
+			t.Errorf("group 0 aggregation_group_type_index = %v (present %v), want null", v, has)
+		}
+		if g[1].(map[string]any)["aggregation_group_type_index"] != float64(1) {
+			t.Errorf("a group's own index is kept: %v", g[1])
+		}
+	})
+
+	t.Run("active false answers status ACTIVE and the default is active (ph-br-020)", func(t *testing.T) {
 		srv, _ := setupPostHog(t)
 		_, off := postFlag(t, srv.URL, `{"key":"off","active":false}`)
-		if off["active"] != false || off["status"] != "INACTIVE" {
-			t.Errorf("active=%v status=%v, want false INACTIVE", off["active"], off["status"])
+		if off["active"] != false || off["status"] != "ACTIVE" {
+			t.Errorf("active=%v status=%v, want false ACTIVE", off["active"], off["status"])
 		}
 		_, on := postFlag(t, srv.URL, `{"key":"on"}`)
 		if on["active"] != true {

@@ -46,7 +46,7 @@ func TestFlagUpdateDelete(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status %d, want 200", resp.StatusCode)
 		}
-		if m["active"] != false || m["status"] != "INACTIVE" || m["name"] != "Checkout v2" {
+		if m["active"] != false || m["status"] != "ACTIVE" || m["name"] != "Checkout v2" {
 			t.Errorf("fields not updated: active=%v status=%v name=%v", m["active"], m["status"], m["name"])
 		}
 		if m["key"] != "checkout" || m["id"] != float64(1) {

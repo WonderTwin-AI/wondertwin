@@ -105,9 +105,9 @@
     {
       "route": "feature flag management, create, update and read bodies",
       "posthog": "Fills created_by from the signed-in user (with type 'human') and returns the full record: minimal create has filters {groups: []}, status ACTIVE (also for active false), bucketing_identifier 'distinct_id', evaluation_runtime 'all', lists for features and surveys; it rejects a key with other characters, non-list groups, and a cohort or flag that does not exist with 400 (observed 2026-12-02, ph-br-020)",
-      "app_emulator": "Fills created_by with a fixed deterministic user and defaults the fields not observed (INACTIVE status, empty filters mean everyone, version bump on update). Detail strings for validation errors follow the framework's standard text",
-      "reason": "The emulator fills created_by with a fixed user, defaults empty filters to match everyone, reports INACTIVE for an inactive flag, returns objects for features and surveys, and accepts all of those invalid inputs",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s11, s12, s13; quirks ph-br-009, ph-br-020"
+      "app_emulator": "Answers the vendor's record for a minimal create: filters {groups: []}, status ACTIVE (also for active false), bucketing_identifier 'distinct_id', evaluation_runtime 'all', lists for features and surveys, is_eligible_for_experiment false, aggregation_group_type_index null added to filters that send groups, and created_by and last_modified_by with type 'human'. Read, PUT and PATCH answer the same record and a PUT falls back to the same filters (inferred: only create was probed). Fills created_by with a fixed deterministic user whose other fields are inferred. Accepts a key with other characters, non-list groups, and a cohort or flag dependency that does not exist, which the vendor rejects with 400 until a later posthog-bp2 slice. Detail strings for validation errors follow the framework's standard text",
+      "reason": "The emulator has one fixed user, and the create validation the vendor applies (invalid key, non-list groups, a cohort or flag that does not exist) was not yet modelled. Status after a PATCH of active, and the user fields beyond type, were not observed",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s11, s12, s13; posthog-bp2 s07; quirks ph-br-009, ph-br-020"
     },
     {
       "route": "DELETE /api/projects/{project_id}/feature_flags/{id}/",
