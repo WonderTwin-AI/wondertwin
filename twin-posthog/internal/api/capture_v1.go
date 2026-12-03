@@ -190,7 +190,8 @@ func parseCaptureV1(h http.Header, body []byte) (*CaptureBatchV1, *captureV1Erro
 		if field != "" {
 			// One bad event rejects the whole request, though the service
 			// README describes a per-event drop (ph-br-001, observed for
-			// event; the other fields are INFERENCE).
+			// event; ph-br-015 for uuid and timestamp; distinct_id is
+			// INFERENCE).
 			return nil, v1Err(http.StatusBadRequest, "request_parsing_error",
 				"Failed to parse request body: batch[%d].%s is missing.", i, field)
 		}
@@ -213,8 +214,8 @@ type rawCaptureV1El struct {
 }
 
 // event returns the event, or the name of the first required key it lacks.
-// event, uuid, distinct_id and timestamp are required; uuid and timestamp
-// were observed to be (ph-br-015), distinct_id and event are inferred.
+// event, uuid, distinct_id and timestamp are required: event was observed to
+// be (ph-br-001), uuid and timestamp too (ph-br-015); distinct_id is inferred.
 func (r rawCaptureV1El) event() (CaptureEventV1, string) {
 	switch {
 	case r.Event == nil:
