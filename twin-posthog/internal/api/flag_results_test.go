@@ -88,7 +88,7 @@ func TestEvaluationResults(t *testing.T) {
 		}
 	})
 
-	t.Run("a miss answers no_condition_match with a null condition index", func(t *testing.T) {
+	t.Run("a miss answers no_condition_match with the last set's index (ph-br-023)", func(t *testing.T) {
 		f := newFlag("pro-only", `{"groups":[{"properties":[{"key":"plan","value":"pro","operator":"exact","type":"person"}],"rollout_percentage":100}]}`)
 		r := evaluateFlag(f, "u1", map[string]any{"plan": "free"})
 		got := asJSON(t, r.v2())
@@ -96,7 +96,7 @@ func TestEvaluationResults(t *testing.T) {
 			t.Errorf("enabled=%v variant=%v, want false and null", got["enabled"], got["variant"])
 		}
 		reason := got["reason"].(map[string]any)
-		if reason["code"] != "no_condition_match" || reason["condition_index"] != nil || reason["description"] != "No matching condition set" {
+		if reason["code"] != "no_condition_match" || reason["condition_index"] != float64(0) || reason["description"] != "No matching condition set" {
 			t.Errorf("reason = %v", reason)
 		}
 		if v := asJSON(t, r.v4())["value"]; v != false {
@@ -194,8 +194,8 @@ func TestEvaluationResults(t *testing.T) {
 				t.Fatalf("%s: flag 1 missing", stage)
 			}
 			got := asJSON(t, evaluateFlag(f, "u", nil).v2())
-			if got["enabled"] != false || got["reason"].(map[string]any)["code"] != "no_condition_match" {
-				t.Errorf("%s: entry = %v, want disabled with no_condition_match", stage, got)
+			if got["enabled"] != false || got["reason"].(map[string]any)["code"] != "no_group_type" {
+				t.Errorf("%s: entry = %v, want disabled with no_group_type", stage, got)
 			}
 		}
 		check("created", s)

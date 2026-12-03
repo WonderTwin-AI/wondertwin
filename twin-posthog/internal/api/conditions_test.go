@@ -25,8 +25,10 @@ func filtersFrom(t *testing.T, raw string) store.FeatureFlagFilters {
 // per-flag reason the vendor answers (ph-br-010, observed 2026-11-16:
 // condition_match "Matched condition set N", no_condition_match "No matching
 // condition set"). Case handling of exact and is_not on an absent property
-// were observed on 2026-12-02 (ph-br-024); numeric strings, is_not_set on an
-// absent key and the reason's condition_index on a miss are INFERENCE.
+// were observed on 2026-12-02 (ph-br-024), and so were the reason on a miss,
+// out_of_rollout_bound and no_group_type (ph-br-023); numeric strings,
+// is_not_set on an absent key and which set decides the code with several
+// sets are INFERENCE.
 func TestConditions(t *testing.T) {
 	t.Run("operators", func(t *testing.T) {
 		person := map[string]any{
@@ -133,8 +135,8 @@ func TestConditions(t *testing.T) {
 		if out.Matched || out.Reason.Code != "no_condition_match" || out.Reason.Description != "No matching condition set" {
 			t.Errorf("one property fails, got %+v", out)
 		}
-		if out.Reason.ConditionIndex != nil {
-			t.Errorf("a miss carries no condition_index, got %v", *out.Reason.ConditionIndex)
+		if out.Reason.ConditionIndex == nil || *out.Reason.ConditionIndex != 0 {
+			t.Errorf("a one-set miss carries condition_index 0, got %v", out.Reason.ConditionIndex)
 		}
 	})
 
@@ -153,6 +155,34 @@ func TestConditions(t *testing.T) {
 		}
 	})
 
+	t.Run("a miss reports the last set evaluated (ph-br-023)", func(t *testing.T) {
+		pro := `{"properties":[{"key":"plan","operator":"exact","value":"pro","type":"person"}]`
+		two := filtersFrom(t, `{"groups":[`+pro+`},`+pro+`,"rollout_percentage":100}]}`)
+		out := evaluateConditions("f", two, "u", map[string]any{"plan": "free"})
+		if out.Matched || out.Reason.Code != "no_condition_match" || out.Reason.ConditionIndex == nil || *out.Reason.ConditionIndex != 1 {
+			t.Errorf("two sets, both miss on properties: %+v", out.Reason)
+		}
+		// A match on properties that the rollout excludes is out_of_rollout_bound.
+		zero := filtersFrom(t, `{"groups":[`+pro+`,"rollout_percentage":0}]}`)
+		out = evaluateConditions("f", zero, "u", map[string]any{"plan": "pro"})
+		if out.Matched || out.Reason.Code != "out_of_rollout_bound" || out.Reason.Description != "Out of rollout bound" ||
+			out.Reason.ConditionIndex == nil || *out.Reason.ConditionIndex != 0 {
+			t.Errorf("0 percent rollout: %+v", out.Reason)
+		}
+		// Properties that miss are no_condition_match whatever the rollout.
+		out = evaluateConditions("f", zero, "u", map[string]any{"plan": "free"})
+		if out.Reason.Code != "no_condition_match" {
+			t.Errorf("properties miss: %+v", out.Reason)
+		}
+		// INFERENCE: the last set decides the code. A later set that misses on
+		// properties after an earlier one that missed on rollout is no_condition_match.
+		mixed := filtersFrom(t, `{"groups":[`+pro+`,"rollout_percentage":0},{"properties":[{"key":"plan","operator":"exact","value":"team","type":"person"}]}]}`)
+		out = evaluateConditions("f", mixed, "u", map[string]any{"plan": "pro"})
+		if out.Reason.Code != "no_condition_match" || *out.Reason.ConditionIndex != 1 {
+			t.Errorf("mixed sets: %+v", out.Reason)
+		}
+	})
+
 	t.Run("a property match does not skip the rollout", func(t *testing.T) {
 		f := filtersFrom(t, `{"groups":[{"properties":[{"key":"plan","operator":"exact","value":"pro","type":"person"}],"rollout_percentage":10}]}`)
 		if evaluateConditions("holdout-", f, "test-identifier", map[string]any{"plan": "pro"}).Matched {
@@ -160,9 +190,10 @@ func TestConditions(t *testing.T) {
 		}
 	})
 
-	t.Run("no sets and an empty filters object match nobody", func(t *testing.T) {
+	t.Run("no sets and an empty filters object answer no_group_type (ph-br-023)", func(t *testing.T) {
 		for _, raw := range []string{`{}`, `{"groups":[]}`} {
-			if out := evaluateConditions("f", filtersFrom(t, raw), "u", nil); out.Matched || out.Reason.Code != "no_condition_match" {
+			out := evaluateConditions("f", filtersFrom(t, raw), "u", nil)
+			if out.Matched || out.Reason.Code != "no_group_type" || out.Reason.Description != "No group type" || out.Reason.ConditionIndex != nil {
 				t.Errorf("%s: %+v", raw, out)
 			}
 		}

@@ -12,17 +12,21 @@ import (
 )
 
 // Reason codes the vendor answers for a flag's condition result (ph-br-010,
-// observed 2026-11-16): condition_match "Matched condition set N" and
-// no_condition_match "No matching condition set".
+// observed 2026-11-16, and ph-br-023, observed 2026-12-02): condition_match
+// "Matched condition set N", no_condition_match "No matching condition set",
+// out_of_rollout_bound "Out of rollout bound" and no_group_type "No group
+// type".
 const (
-	reasonConditionMatch   = "condition_match"
-	reasonNoConditionMatch = "no_condition_match"
+	reasonConditionMatch    = "condition_match"
+	reasonNoConditionMatch  = "no_condition_match"
+	reasonOutOfRolloutBound = "out_of_rollout_bound"
+	reasonNoGroupType       = "no_group_type"
 )
 
 // flagReason is the per-flag reason {code, condition_index, description}
-// evaluation answers. ConditionIndex is the zero-based index of the matching
-// condition set; it is nil when no set matched (INFERENCE: the vendor's value
-// for a miss was not recorded).
+// evaluation answers. ConditionIndex is the zero-based index of the condition
+// set that matched, or on a miss of the last set evaluated (ph-br-023); it is
+// nil when the flag has no condition sets.
 type flagReason struct {
 	Code           string `json:"code"`
 	ConditionIndex *int   `json:"condition_index"`
@@ -68,14 +72,26 @@ func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
 // and the user's person properties. A set matches when every property in it
 // matches and the bucketing id falls inside the set's rollout percentage; the
 // first matching set wins (ph-br-006, ph-br-010). A flag with no sets matches
-// no one.
+// no one and answers no_group_type with no condition index (ph-br-023).
+//
+// A miss reports the last set evaluated (ph-br-023: index 0 for a one-set
+// flag, 1 for a two-set flag): out_of_rollout_bound when that set's properties
+// matched but the rollout excluded the user, else no_condition_match.
+// INFERENCE: with several sets, the last set's way of missing decides the
+// code; only one-set and two-set misses were observed.
 //
 // Not modelled, and treated as not matching with the no-match reason
-// (recorded as divergences at closure): cohort and flag-dependency
-// properties, whose vendor behaviour was not observed, and group-aggregated
-// flags or sets (aggregation_group_type_index on the filters or on a set).
+// (recorded as divergences): cohort properties, whose vendor behaviour was not
+// observed, and group-aggregated flags or sets (aggregation_group_type_index
+// on the filters or on a set).
 func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
+	if len(filters.Groups) == 0 {
+		return conditionOutcome{Reason: flagReason{Code: reasonNoGroupType, Description: "No group type"}}
+	}
+	var last flagReason
 	for i, g := range filters.Groups {
+		idx := i
+		last = flagReason{Code: reasonNoConditionMatch, ConditionIndex: &idx, Description: "No matching condition set"}
 		if filters.AggregationGroupTypeIndex != nil || g.AggregationGroupTypeIndex != nil {
 			continue
 		}
@@ -83,9 +99,9 @@ func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucket
 			continue
 		}
 		if !inRollout(flagKey, bucketingID, g.RolloutPercentage) {
+			last = flagReason{Code: reasonOutOfRolloutBound, ConditionIndex: &idx, Description: "Out of rollout bound"}
 			continue
 		}
-		idx := i
 		return conditionOutcome{
 			Matched: true,
 			Group:   g,
@@ -96,10 +112,7 @@ func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucket
 			},
 		}
 	}
-	return conditionOutcome{Reason: flagReason{
-		Code:        reasonNoConditionMatch,
-		Description: "No matching condition set",
-	}}
+	return conditionOutcome{Reason: last}
 }
 
 // matchAllProperties is true when every property filter matches; an empty list
