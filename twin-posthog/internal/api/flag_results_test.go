@@ -215,7 +215,7 @@ func TestEvaluationResults(t *testing.T) {
 			}
 			got := asJSON(t, evaluateFlag(f, "u", nil).v2())
 			if got["enabled"] != false || got["reason"].(map[string]any)["code"] != "no_group_type" {
-				t.Errorf("%s: entry = %v, want disabled with no_group_type", stage, got)
+				t.Errorf("%s: entry = %v, want off with no_group_type", stage, got)
 			}
 		}
 		check("created", s)

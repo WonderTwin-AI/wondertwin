@@ -7,11 +7,6 @@ import (
 	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
 )
 
-// reasonDisabled is the reason of a flag that is not active. INFERENCE: the
-// vendor's code and wording for an inactive flag were not observed; only the
-// condition reasons in conditions.go were (ph-br-010, ph-br-023).
-const reasonDisabled = "disabled"
-
 // flagResult is the outcome of evaluating one flag for one user. It holds
 // everything the three answer shapes need, so /flags v2, /flags v4 and the
 // legacy /decide map are all built from one evaluation (ph-br-005).
@@ -39,8 +34,9 @@ type flagResult struct {
 // (evaluateConditions), and a matching set serves a variant when the flag is
 // multivariate: the set's own variant override when the flag has that
 // variant, else the variant the variant-salted hash picks (ph-br-006). The
-// reasons are the observed ones; a flag that is not active answers disabled
-// without evaluating (INFERENCE).
+// reasons are the observed ones. A flag that is not active is off with
+// no_condition_match without evaluating; it is in no answer (ph-br-023) and
+// is read only as a dependency.
 func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
 	return (*flagEnv)(nil).evaluateFlag(flag, bucketingID, person)
 }
@@ -140,7 +136,7 @@ func (r flagResult) value() any {
 }
 
 // reasonMap is the reason as the vendor answers it: condition_index is null
-// when the reason names no condition set (a flag with no sets, or disabled).
+// when the reason names no condition set (a flag with no sets, or not active).
 func (r flagResult) reasonMap() map[string]any {
 	var idx any
 	if r.Reason.ConditionIndex != nil {
