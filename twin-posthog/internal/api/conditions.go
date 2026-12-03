@@ -87,8 +87,8 @@ func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
 // A flag-type property (a flag dependency) is evaluated through env
 // (matchFlagDependency). Not modelled, and treated as not matching with the
 // no-match reason (recorded as divergences): cohort properties, which need a
-// cohort store this emulator does not have, and group-aggregated flags or sets (aggregation_group_type_index
-// on the filters or on a set).
+// cohort store this emulator does not have, and group-aggregated flags or
+// sets (aggregation_group_type_index on the filters or on a set).
 func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
 	return (*flagEnv)(nil).evaluateConditions(flagKey, filters, bucketingID, person)
 }
