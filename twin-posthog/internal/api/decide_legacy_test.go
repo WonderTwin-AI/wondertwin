@@ -56,8 +56,11 @@ func TestDecideLegacy(t *testing.T) {
 		base := seed(t)
 		_, m, _ := postFlags(t, base+"/decide/?v=3", `{"api_key":"phc_x","distinct_id":"u1"}`)
 		flags, _ := m["featureFlags"].(map[string]any)
-		if flags["all"] != true || flags["nobody"] != false || flags["off"] != false {
+		if flags["all"] != true || flags["nobody"] != false {
 			t.Errorf("featureFlags = %v", flags)
+		}
+		if _, listed := flags["off"]; listed {
+			t.Errorf("an inactive flag is listed (ph-br-023): %v", flags)
 		}
 		if flags["split"] != "only" {
 			t.Errorf("a multivariate flag answers its variant, got %v", flags["split"])

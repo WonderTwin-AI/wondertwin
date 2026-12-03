@@ -84,9 +84,9 @@
     {
       "route": "flag evaluation, values observed 2026-12-02",
       "posthog": "Exact comparisons are case-insensitive (a list matches any member case-insensitively), icontains is case-insensitive, regex is case-sensitive, is_not matches an absent property, gt accepts numeric strings, lt on non-numeric strings did not match; a miss reports the index of the last condition set tried, except that an out_of_rollout_bound set outranks a later set's no_condition_match; a 0 percent rollout is out_of_rollout_bound; an empty groups list is no_group_type; inactive flags are absent from the answer; metadata.description is null (observed 2026-12-02, ph-br-023, ph-br-024)",
-      "app_emulator": "Compares exact and is_not case-insensitively (a list value matches any member) and matches is_not on an absent property, as the vendor does. Ordered operators accept numbers and numeric strings and is_not_set matches an absent key (inferred); date and semver operators are not modelled; a miss reports out_of_rollout_bound over no_condition_match and, among equal misses, the later set's index, and a 0 percent rollout is out_of_rollout_bound, as the vendor does, but which index is reported when several sets are out of rollout is inferred; inactive flags are listed with the reason disabled; the other values are fixed and documented in the code",
-      "reason": "Marked INFERENCE in the code at each site before the vendor was observed; the case, absent-property, condition index, rollout and empty-groups differences are retired, and inactive flags remain until a later posthog-bp2 slice. is_not's own case handling, not_icontains and not_regex on an absent property, and the index reported when several sets are out of rollout were not observed",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16, s17, s18; posthog-bp2 s03, s04; quirks ph-br-010, ph-br-006, ph-br-023, ph-br-024"
+      "app_emulator": "Compares exact and is_not case-insensitively (a list value matches any member) and matches is_not on an absent property, as the vendor does. Ordered operators accept numbers and numeric strings and is_not_set matches an absent key (inferred); date and semver operators are not modelled; a miss reports out_of_rollout_bound over no_condition_match and, among equal misses, the later set's index, and a 0 percent rollout is out_of_rollout_bound, as the vendor does, but which index is reported when several sets are out of rollout is inferred; inactive flags are left out of the answer and metadata.description is null, as the vendor does; the other values are fixed and documented in the code",
+      "reason": "Marked INFERENCE in the code at each site before the vendor was observed; the case, absent-property, condition index, rollout, empty-groups, inactive-flag and description differences are retired. is_not's own case handling, not_icontains and not_regex on an absent property, and the index reported when several sets are out of rollout were not observed",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16, s17, s18; posthog-bp2 s03, s04, s06; quirks ph-br-010, ph-br-006, ph-br-023, ph-br-024"
     },
     {
       "route": "GET /flags/definitions and /api/feature_flag/local_evaluation, authentication",
@@ -118,10 +118,10 @@
     },
     {
       "route": "feature flags with has_encrypted_payloads",
-      "posthog": "Holds the payload encrypted and decrypts it on the remote_config route",
-      "app_emulator": "Stores the payload as sent and returns it as stored. Nothing is encrypted",
-      "reason": "The emulator has no key to encrypt with; a test reads the payload it seeded",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s14; no quirk: encrypted payloads were not observed"
+      "posthog": "Holds the payload encrypted and decrypts it on the remote_config route; leaves a flag with has_encrypted_payloads true out of the /flags v2 and v4 maps and the /decide featureFlags map (observed 2026-12-02, ph-br-023)",
+      "app_emulator": "Stores the payload as sent and returns it as stored. Nothing is encrypted. Evaluates a flag with has_encrypted_payloads true and answers it like any other flag",
+      "reason": "The emulator has no key to encrypt with; a test reads the payload it seeded. Leaving these flags out of evaluation was Tela's alternative in posthog-bp2 decision 3; the plan default keeps them evaluated, so a test that seeds one sees it where PostHog would not",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s14; posthog-bp2 s06 (decision 3, plan default); quirk ph-br-023; encrypted payloads themselves were not observed"
     },
     {
       "route": "GET /api/projects/{project_id}/feature_flags/{id}/remote_config/",

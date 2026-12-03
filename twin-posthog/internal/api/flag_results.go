@@ -23,9 +23,8 @@ type flagResult struct {
 	Variant *string
 	Reason  flagReason
 	// Metadata fields (ph-br-010).
-	ID          int
-	Version     int
-	Description string
+	ID      int
+	Version int
 	// Payload is the flag's payload for the value served, as a JSON string,
 	// or nil when the flag has none.
 	Payload *string
@@ -49,13 +48,14 @@ func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]
 // evaluateFlag is evaluateFlag with the flags a dependency can name.
 func (env *flagEnv) evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
 	res := flagResult{
-		Key:         flag.Key,
-		ID:          flag.ID,
-		Version:     flag.Version,
-		Description: flag.Name,
+		Key:     flag.Key,
+		ID:      flag.ID,
+		Version: flag.Version,
 	}
 	if !flag.Enabled {
-		res.Reason = flagReason{Code: reasonDisabled, Description: "Flag is disabled"}
+		// An inactive flag is not in any answer (evaluateFlags leaves it out);
+		// this result is read only as a dependency, where it is simply off.
+		res.Reason = flagReason{Code: reasonNoConditionMatch, Description: "No matching condition set"}
 		return res
 	}
 	if flag.Filters == nil {
@@ -177,7 +177,7 @@ func (r flagResult) v2() map[string]any {
 		"metadata": map[string]any{
 			"id":             r.ID,
 			"version":        r.Version,
-			"description":    r.Description,
+			"description":    nil,
 			"payload":        r.payloadValue(),
 			"has_experiment": false,
 		},
@@ -193,7 +193,7 @@ func (r flagResult) v4() map[string]any {
 		"id":             r.ID,
 		"version":        r.Version,
 		"config_version": 1,
-		"description":    r.Description,
+		"description":    nil,
 		"payload":        r.payloadValue(),
 		"has_experiment": false,
 	}
@@ -210,8 +210,11 @@ func (r flagResult) v4() map[string]any {
 
 // evaluateFlags evaluates the flags the evaluation routes see, in key order:
 // every flag when only is empty, else the flags only names. A flag dependency
-// sees every flag either way. Soft-deleted flags are not evaluated. The
-// vendor's survey-targeting flags are evaluated like any other (ph-br-007).
+// sees every flag either way, inactive ones included. Soft-deleted flags are
+// not evaluated, and an inactive flag is left out of the answer (ph-br-023,
+// observed 2026-12-02: an inactive flag is absent from the /flags v2 and v4
+// maps and from /decide). The vendor's survey-targeting flags are evaluated
+// like any other (ph-br-007).
 func evaluateFlags(flags map[string]store.FeatureFlag, only []string, bucketingID string, person map[string]any) []flagResult {
 	wanted := make(map[string]bool, len(only))
 	for _, k := range only {
@@ -219,7 +222,7 @@ func evaluateFlags(flags map[string]store.FeatureFlag, only []string, bucketingI
 	}
 	keys := make([]string, 0, len(flags))
 	for k, f := range flags {
-		if !f.Deleted && (len(only) == 0 || wanted[k]) {
+		if !f.Deleted && f.Enabled && (len(only) == 0 || wanted[k]) {
 			keys = append(keys, k)
 		}
 	}

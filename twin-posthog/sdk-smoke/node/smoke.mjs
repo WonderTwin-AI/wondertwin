@@ -106,6 +106,19 @@ await run("remote flag evaluation", async (c) => {
   assert((await c.getFeatureFlag("smoke-split", "u7")) === "only", "smoke-split");
 });
 
+// An inactive flag is left out of the /flags answer (ph-br-023); the SDK reads
+// it as off, never as on.
+await run("remote evaluation of an inactive flag", async (c) => {
+  const resp = await fetch(BASE + "/api/projects/1/feature_flags/", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key: "smoke-inactive", active: false, filters: { groups: [{ properties: [], rollout_percentage: 100 }] } }),
+  });
+  if (resp.status !== 201) throw new Error(`seed smoke-inactive: status ${resp.status}`);
+  const got = await c.getFeatureFlag("smoke-inactive", "u8");
+  assert(got === false || got === undefined, got);
+});
+
 // The emulator's own seed call.
 await run("seed through /admin/seed", async (c) => {
   await admin("POST", "/admin/seed", {

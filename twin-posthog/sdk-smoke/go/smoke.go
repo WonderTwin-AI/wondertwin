@@ -293,6 +293,28 @@ func main() {
 		return nil
 	})
 
+	// An inactive flag is left out of the /flags answer (ph-br-023); the SDK
+	// reads it as off, never as on.
+	check("remote evaluation of an inactive flag", func(c posthog.Client) error {
+		body := `{"key":"smoke-inactive","active":false,"filters":{"groups":[{"properties":[],"rollout_percentage":100}]}}`
+		resp, err := http.Post(base+"/api/projects/1/feature_flags/", "application/json", strings.NewReader(body))
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			return fmt.Errorf("seed smoke-inactive: status %d", resp.StatusCode)
+		}
+		got, err := c.GetFeatureFlag(posthog.FeatureFlagPayload{Key: "smoke-inactive", DistinctId: "u8"})
+		if err != nil && got == nil {
+			return nil // the flag is absent from the answer: not found, so off
+		}
+		if got == true {
+			return fmt.Errorf("inactive flag evaluated true")
+		}
+		return nil
+	})
+
 	// The emulator's own seed call: one POST /admin/seed sets up flags and
 	// early access features without the Management routes.
 	check("seed through /admin/seed", func(c posthog.Client) error {

@@ -81,8 +81,8 @@ func TestFlagsRoute(t *testing.T) {
 		if split := flags["split"].(map[string]any); split["enabled"] != true || split["variant"] != "only" {
 			t.Errorf("split = %v", split)
 		}
-		if off := flags["off"].(map[string]any); off["enabled"] != false {
-			t.Errorf("off = %v", off)
+		if _, listed := flags["off"]; listed {
+			t.Errorf("an inactive flag is in the answer (ph-br-023): %v", flags["off"])
 		}
 	})
 
