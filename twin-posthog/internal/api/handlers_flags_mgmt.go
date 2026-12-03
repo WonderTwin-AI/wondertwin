@@ -181,7 +181,8 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 // 2026-12-02): a create without filters holds {groups: []}, which targets
 // no one, and filters sent with a groups list gain aggregation_group_type_index
 // null on the filters and on each group that does not carry one. Filters
-// without a groups list are kept as sent (INFERENCE: not observed).
+// without a groups list are kept as sent (INFERENCE: not observed). PUT and
+// PATCH store sent filters through it too (INFERENCE: only create was probed).
 func createFilters(sent map[string]any) map[string]any {
 	if sent == nil {
 		return map[string]any{"groups": []any{}}
