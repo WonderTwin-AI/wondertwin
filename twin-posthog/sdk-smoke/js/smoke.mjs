@@ -122,6 +122,18 @@ await run("capture with properties", async () => {
   assert(events.length === 1 && events[0].properties.plan === "pro", events);
 });
 
+// A header no fixed list names: the emulator reflects the preflight's requested
+// headers as PostHog does (ph-br-019), so jsdom's CORS-enforcing XHR lets it by.
+await run("capture with a custom request header", async () => {
+  const ph = init({ advanced_disable_flags: true, request_headers: { "X-Smoke-Custom": "1" } });
+  ph.capture("custom_header");
+  const events = await until("custom_header", async () => {
+    const e = await eventsFor("event=custom_header");
+    return e.length ? e : null;
+  });
+  assert(events.length === 1, events);
+});
+
 await run("identify stores person properties", async () => {
   const ph = init({ advanced_disable_flags: true });
   ph.identify("u4", { email: "u4@example.com" });

@@ -54,11 +54,11 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s09; quirks ph-br-015, ph-br-016"
     },
     {
-      "route": "OPTIONS preflight on the capture, flags and config routes",
-      "posthog": "Answers the preflight 200 with an empty body, echoes the request Origin, sets credentials true on the ingest host, and echoes the requested headers verbatim, so any header is allowed; methods GET,POST,OPTIONS (observed 2026-12-02, ph-br-019)",
-      "app_emulator": "Advertises Accept, Authorization, Content-Type, Content-Encoding, X-PostHog-Api-Key and the four PostHog-* capture v1 headers, read from the SDK sources. A browser refuses a request that sends a header outside that list",
-      "reason": "The emulator's fixed list was INFERENCE from the SDK sources before the vendor was observed; a browser that sends a header outside the list is refused by the emulator and not by PostHog",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s04; quirks ph-br-019, ph-br-002"
+      "route": "OPTIONS preflight, allowed methods and exposed headers",
+      "posthog": "Allows GET, POST and OPTIONS on the ingest hosts (HEAD is added on /flags/ and /array/{token}/config); /flags/ also exposes x-posthog-rate-limit-warning (observed 2026-12-02, ph-br-019). The app host's preflight was not observed",
+      "app_emulator": "Answers the preflight as PostHog does (200 with an empty body, the request Origin echoed with credentials true, the requested headers echoed verbatim). Allows GET, POST, PUT, PATCH, DELETE and OPTIONS, because the same host serves flag management with PATCH, PUT and DELETE. Sends Allow-Origin * when the request has no Origin (inferred). Exposes no response headers, so a browser cannot read x-posthog-rate-limit-warning",
+      "reason": "The wider method list is Tela's decision for the posthog-bp2 plan (decision 2): the emulator serves management methods from the ingest host. The no-Origin Allow-Origin value and the exposed header were not modelled",
+      "decision": "posthog-bp2 s01, research/twins/posthog/build-plans/posthog-bp2.json; quirks ph-br-019, ph-br-002"
     },
     {
       "route": "GET /array/{token}/config",

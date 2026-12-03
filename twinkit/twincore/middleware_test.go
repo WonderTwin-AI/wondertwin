@@ -541,6 +541,92 @@ func TestCORSAllowHeadersOverride(t *testing.T) {
 	}
 }
 
+// CORSEchoRequest reflects the caller: the Origin comes back with credentials
+// true, a preflight answers 200 with an empty body and echoes the requested
+// headers verbatim, and the default (off) policy is unchanged.
+func TestCORSEchoRequest(t *testing.T) {
+	newHandler := func(echo bool) http.Handler {
+		mw := NewMiddleware(&Config{}, slog.Default())
+		mw.CORSEchoRequest = echo
+		return mw.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}))
+	}
+	serve := func(h http.Handler, method string, hdr map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/x", nil)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	on := newHandler(true)
+
+	t.Run("preflight echoes origin and requested headers", func(t *testing.T) {
+		rec := serve(on, http.MethodOptions, map[string]string{
+			"Origin":                         "http://localhost:3000",
+			"Access-Control-Request-Method":  "POST",
+			"Access-Control-Request-Headers": "x-invented-header,content-type",
+		})
+		if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+			t.Errorf("status %d body %q, want 200 and empty", rec.Code, rec.Body.String())
+		}
+		for k, want := range map[string]string{
+			"Access-Control-Allow-Origin":      "http://localhost:3000",
+			"Access-Control-Allow-Credentials": "true",
+			"Access-Control-Allow-Headers":     "x-invented-header,content-type",
+			"Access-Control-Allow-Methods":     "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+		} {
+			if got := rec.Header().Get(k); got != want {
+				t.Errorf("%s = %q, want %q", k, got, want)
+			}
+		}
+	})
+
+	t.Run("preflight without an origin still echoes the headers", func(t *testing.T) {
+		rec := serve(on, http.MethodOptions, map[string]string{"Access-Control-Request-Headers": "x-a"})
+		if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "x-a" {
+			t.Errorf("allow headers = %q, want x-a", got)
+		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+			t.Errorf("allow origin = %q, want *", got)
+		}
+	})
+
+	t.Run("preflight naming no headers falls back to the configured list", func(t *testing.T) {
+		mw := NewMiddleware(&Config{}, slog.Default())
+		mw.CORSEchoRequest = true
+		mw.CORSAllowHeaders = "X-Custom"
+		rec := serve(mw.CORS(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})), http.MethodOptions, nil)
+		if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "X-Custom" {
+			t.Errorf("allow headers = %q, want X-Custom", got)
+		}
+	})
+
+	t.Run("a real request gets the origin and reaches the handler", func(t *testing.T) {
+		rec := serve(on, http.MethodPost, map[string]string{"Origin": "http://localhost:3000"})
+		if rec.Code != http.StatusAccepted {
+			t.Errorf("status %d, want the handler's 202", rec.Code)
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:3000" ||
+			rec.Header().Get("Access-Control-Allow-Credentials") != "true" {
+			t.Errorf("headers = %v", rec.Header())
+		}
+	})
+
+	t.Run("off by default: the fixed answer is unchanged", func(t *testing.T) {
+		rec := serve(newHandler(false), http.MethodOptions, map[string]string{
+			"Origin": "http://localhost:3000", "Access-Control-Request-Headers": "x-invented-header",
+		})
+		if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != "*" ||
+			rec.Header().Get("Access-Control-Allow-Credentials") != "" ||
+			rec.Header().Get("Access-Control-Allow-Headers") != defaultCORSAllowHeaders {
+			t.Errorf("status %d headers %v", rec.Code, rec.Header())
+		}
+	})
+}
+
 // The default fault body carries no numeric code: vendor SDKs that type
 // error.code as a string fail to decode a number.
 func TestFaultInjectionDefaultBody(t *testing.T) {
