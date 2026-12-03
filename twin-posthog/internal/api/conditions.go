@@ -126,8 +126,8 @@ func matchAllProperties(props []map[string]any, person map[string]any) bool {
 //
 // INFERENCE, not observed: is_not mirrors exact, so it is case-insensitive
 // too; the ordered operators accept numbers and numeric strings; is_not_set
-// matches an absent key; not_icontains on an absent key does not match. The
-// date and semver operators are not modelled.
+// matches an absent key; not_icontains and not_regex on an absent key do not
+// match. The date and semver operators are not modelled.
 func matchProperty(prop map[string]any, person map[string]any) bool {
 	if t, _ := prop["type"].(string); t == "cohort" || t == "flag" {
 		return false
@@ -143,7 +143,8 @@ func matchProperty(prop map[string]any, person map[string]any) bool {
 	}
 	if !present {
 		// is_not on an absent property matches (ph-br-024, observed
-		// 2026-12-02); every other operator but is_not_set does not.
+		// 2026-12-02); every other operator but is_not_set does not, which for
+		// not_icontains and not_regex is INFERENCE, not observed.
 		return operator == "is_not"
 	}
 	want := prop["value"]
