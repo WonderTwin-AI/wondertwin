@@ -33,6 +33,13 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s24; review fix 072c2a05; quirk ph-ref-013"
     },
     {
+      "route": "POST /batch/, legacy batch bodies and unknown tokens",
+      "posthog": "Accepts a top-level JSON array of events on /batch/ (200, stored); a {batch} body with no api_key anywhere is 400 'failed to hydrate events from request: non-engage request missing event name attribute', not 401; a body that is not JSON is 400 'failed to parse request: expected ident at line 1 column 2'; an event with an unknown phc_ token on /i/v0/e/ is answered 200 Ok and not stored; one invalid event rejects the whole batch and a gzip body with no Content-Encoding is decoded on /e/ (observed 2026-12-02, ph-br-017)",
+      "app_emulator": "Refuses a top-level array on /batch/ with 400 'failed to parse request: ...'; answers a {batch} body with no api_key 401 'event submitted without an api_key'; the parse error text after 'failed to parse request: ' is Go's, not the vendor's; stores an event under any well-formed token. It rejects the whole batch for one invalid event and decodes unmarked gzip, as PostHog does",
+      "reason": "The emulator was built before these were observed; whether to change it is an operator decision, not part of this docs update",
+      "decision": "live checks 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); quirk ph-br-017"
+    },
+    {
       "route": "capture routes, request body compression",
       "posthog": "Decodes gzip, deflate (zlib and raw), zstd and br on capture v1 (each event stored; observed 2026-12-02); an unsupported encoding such as 'compress' is 415 unsupported_encoding; gzip declared on a plain body is 400 request_decoding_error 'Failed to decode request body.' (ph-br-015)",
       "app_emulator": "Decodes gzip (also gzip-js and Content-Encoding: gzip, and unmarked gzip by its magic bytes), base64 and form-wrapped bodies on every capture route, and deflate on capture v1 only. zstd and br are not decoded: the body is read as JSON and a legacy route answers 400 'failed to parse request'",
@@ -150,6 +157,20 @@
       "app_emulator": "Does not read $process_person_profile. The event is stored as sent, and its $set properties still apply to the person on $identify",
       "reason": "The emulator holds persons for $identify only and does not mark an event personless; the linked-person case was not observed",
       "decision": "audit finding 1 (2026-12-02); quirks ph-ee-012, ph-br-018"
+    },
+    {
+      "route": "POST /flags/ and /decide/, missing and malformed bodies",
+      "posthog": "A missing distinct_id is 400 plain text 'The distinct_id field is missing from the request. Please include a valid identifier.' on /flags/ and on /decide/?v=3; an empty distinct_id string on /flags/ is evaluated and answers 200; a body that is not JSON is 400 plain text 'Failed to decode request: invalid JSON. Please check your request format and try again.'; an unknown phc_ token is 401 authentication_failed on both (observed 2026-12-02, ph-br-025)",
+      "app_emulator": "Answers the missing distinct_id 400 on /flags/ only; /decide/ evaluates for the empty id and answers 200. An empty distinct_id string on /flags/ is 400, not evaluated. A body that is not JSON on /flags/ is read as empty, so it answers 401 invalid_api_key, or 400 for the missing distinct_id when the key came from a header or query. An unknown token is not refused (see 'any route that takes a project key')",
+      "reason": "The emulator was built before these were observed; whether to change it is an operator decision, not part of this docs update",
+      "decision": "live checks 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); quirk ph-br-025"
+    },
+    {
+      "route": "POST /decide/ and POST /flags/ with no v, response shape",
+      "posthog": "/decide/?v=3 answers the browser config merged with the flags: featureFlags (every active flag, false included), featureFlagPayloads (only flags with a payload that evaluate true), errorsWhileComputingFlags, requestId, evaluatedAt and the config keys, with no quotaLimited; /decide/ without v answers featureFlags as a list of the enabled flag keys and no errorsWhileComputingFlags; POST /flags/ with no v answers the config merged with the flags map (observed 2026-12-02, ph-br-026)",
+      "app_emulator": "/decide/ answers {featureFlags as a map, featureFlagPayloads, errorsWhileComputingFlags, requestId, evaluatedAt, quotaLimited: []} for every v, with no config keys and no list form; /flags/ with no v answers the v2 shape with no config keys",
+      "reason": "The emulator was built before these were observed; whether to change it is an operator decision, not part of this docs update",
+      "decision": "live checks 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); quirk ph-br-026"
     },
     {
       "route": "POST /flags/, /decide/, errorsWhileComputingFlags and holdout groups",
