@@ -9,7 +9,7 @@
       "posthog-js 1.456.7"
     ]
   },
-  "status": "Declared at the close of posthog-bp1 under the operator's accepted MVP defaults. The live checks ran on 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); entries now state what PostHog was observed to do. Where the emulator still differs, the reason says so; the unobserved items are rate limits and quota, errorsWhileComputingFlags and holdout groups, the 20 MB body limit, EU hosts, real cohorts, group-aggregated flags and encrypted payloads stored encrypted.",
+  "status": "Declared at the close of posthog-bp1 under the operator's accepted MVP defaults. The live checks ran on 2026-12-02 (wondertwin-docs research/twins/posthog/runs/2026-12-02.json); entries now state what PostHog was observed to do. Where the emulator still differs, the reason says so; the unobserved items are rate limits and quota, errorsWhileComputingFlags and holdout groups, the 20 MB body limit, EU hosts, real cohorts, group-aggregated flags, encrypted payloads stored encrypted and the timestamp format.",
   "divergences": [
     {
       "route": "capture routes, read-back after accepting an event",
@@ -40,6 +40,13 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s27; quirks ph-ref-013, ph-br-015"
     },
     {
+      "route": "POST /i/v1/analytics/events, required event fields",
+      "posthog": "Accepts an event without options and without properties, and requires uuid and timestamp (observed 2026-12-02, ph-br-015)",
+      "app_emulator": "Requires event, uuid, distinct_id, timestamp, properties and options on every batch element; a missing properties or options answers 400 request_parsing_error 'Failed to parse request body: batch[N].properties is missing.' or 'batch[N].options is missing.' and rejects the whole request",
+      "reason": "The emulator's validation was read from the capture service source and README before the vendor was observed; a client that omits options or properties is refused by the emulator and not by PostHog",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s09; quirks ph-br-015, ph-br-016"
+    },
+    {
       "route": "OPTIONS preflight on the capture, flags and config routes",
       "posthog": "Answers the preflight 200 with an empty body, echoes the request Origin, sets credentials true on the ingest host, and echoes the requested headers verbatim, so any header is allowed; methods GET,POST,OPTIONS (observed 2026-12-02, ph-br-019)",
       "app_emulator": "Advertises Accept, Authorization, Content-Type, Content-Encoding, X-PostHog-Api-Key and the four PostHog-* capture v1 headers, read from the SDK sources. A browser refuses a request that sends a header outside that list",
@@ -68,11 +75,18 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16; no quirk: group-aggregated evaluation was not observed"
     },
     {
-      "route": "flag evaluation, values not observed",
+      "route": "flag evaluation, values observed 2026-12-02",
       "posthog": "Exact comparisons are case-insensitive (a list matches any member case-insensitively), icontains is case-insensitive, regex is case-sensitive, is_not matches an absent property, gt accepts numeric strings, lt on non-numeric strings did not match; a miss reports the index of the last condition set tried; a 0 percent rollout is out_of_rollout_bound; an empty groups list is no_group_type; inactive flags are absent from the answer; metadata.description is null (observed 2026-12-02, ph-br-023, ph-br-024)",
       "app_emulator": "Compares as posthog-python does (case-sensitive, a list value matches any member, ordered operators accept numbers and numeric strings, is_not_set matches an absent key); date and semver operators are not modelled; a miss has no condition index; the other values are fixed and documented in the code",
       "reason": "Marked INFERENCE in the code at each site before the vendor was observed; the emulator still compares exact case-sensitively, reports no condition index on a miss, answers no_condition_match for a 0 percent rollout, and lists inactive flags with the reason disabled",
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16, s17, s18; quirks ph-br-010, ph-br-006, ph-br-023, ph-br-024"
+    },
+    {
+      "route": "GET /flags/definitions and /api/feature_flag/local_evaluation, authentication",
+      "posthog": "Needs a personal API key as the Bearer plus ?token=: the project token alone is 401 not_authenticated, a personal key without ?token= is 400 in plain text, and an unknown token is 401 authentication_failed (observed 2026-12-02, ph-br-027)",
+      "app_emulator": "Admits any non-empty Bearer, including a project token, when ?token= is present, and admits a phs_ Bearer without it; no Bearer answers 401 not_authenticated and a non-phs_ Bearer without ?token= answers 400 in plain text. Neither the key nor the token is checked",
+      "reason": "The emulator has no project registry or personal API keys to check a credential against; a project token used as the Bearer, or an unknown token, is admitted by the emulator and refused by PostHog",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s21; quirks ph-br-008, ph-br-027"
     },
     {
       "route": "GET /api/projects/{project_id}/feature_flags/, paging",
@@ -132,10 +146,10 @@
     },
     {
       "route": "POST /capture/, /e/, /batch/, /i/v0/e/ with properties.$process_person_profile false",
-      "posthog": "Treats the event as anonymous and stores it without person properties, unless its distinct_id was ever used with an identified event, in which case it is linked to that person (ph-ee-012, hypothesis, not observed)",
+      "posthog": "Leaves the event personless: no person is created for its distinct_id (observed 2026-12-02, ph-br-018). That such an event is linked to a person when its distinct_id was used with an identified event is a hypothesis, not observed (ph-ee-012, observed in part)",
       "app_emulator": "Does not read $process_person_profile. The event is stored as sent, and its $set properties still apply to the person on $identify",
-      "reason": "Not observed; the emulator holds persons for $identify only",
-      "decision": "audit finding 1 (2026-12-02); quirk ph-ee-012"
+      "reason": "The emulator holds persons for $identify only and does not mark an event personless; the linked-person case was not observed",
+      "decision": "audit finding 1 (2026-12-02); quirks ph-ee-012, ph-br-018"
     },
     {
       "route": "POST /flags/, /decide/, errorsWhileComputingFlags and holdout groups",
