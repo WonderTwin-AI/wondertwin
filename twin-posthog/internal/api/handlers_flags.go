@@ -25,12 +25,13 @@ type flagsRequest struct {
 	FlagKeysToEval   []string       `json:"flag_keys_to_evaluate"`
 }
 
-// Flags handles POST /flags/. It evaluates every flag for the distinct id and
+// Flags handles POST /flags/. It evaluates the flags for the distinct id and
 // answers the v4 shape for exactly ?v=4 and the v2 shape for ?v=2, ?v=3 and no
 // version (ph-br-005, observed; D1). A missing project key answers 401 and a
 // missing distinct_id answers 400 with the vendor's plain-text message
 // (record-type-catalog.json, FlagsRequest). The answer lists soft-deleted
-// flags nowhere and survey-targeting flags like any other (ph-br-007).
+// and inactive flags nowhere (ph-br-023) and survey-targeting flags like any
+// other (ph-br-007).
 // requestId and evaluatedAt come from the emulator, so they repeat for a
 // seeded clock; that and quotaLimited being empty are INFERENCE.
 func (h *Handler) Flags(w http.ResponseWriter, r *http.Request) {
