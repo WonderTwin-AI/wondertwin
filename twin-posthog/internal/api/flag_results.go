@@ -43,6 +43,15 @@ type flagResult struct {
 // reasons are the observed ones; a flag that is not active answers disabled
 // without evaluating (INFERENCE).
 func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
+	return (*flagEnv)(nil).evaluateFlag(flag, bucketingID, person)
+}
+
+// evaluateFlag is evaluateFlag with the flags a dependency can name.
+func (env *flagEnv) evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
+	if env != nil {
+		env.visiting[flag.ID] = true
+		defer delete(env.visiting, flag.ID)
+	}
 	res := flagResult{
 		Key:         flag.Key,
 		ID:          flag.ID,
@@ -69,7 +78,7 @@ func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]
 	}
 
 	filters := decodeFilters(flag.Filters)
-	out := evaluateConditions(flag.Key, filters, bucketingID, person)
+	out := env.evaluateConditions(flag.Key, filters, bucketingID, person)
 	res.Reason = out.Reason
 	if !out.Matched {
 		return res
@@ -214,9 +223,10 @@ func evaluateFlags(flags map[string]store.FeatureFlag, bucketingID string, perso
 		}
 	}
 	sort.Strings(keys)
+	env := newFlagEnv(flags)
 	out := make([]flagResult, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, evaluateFlag(flags[k], bucketingID, person))
+		out = append(out, env.evaluateFlag(flags[k], bucketingID, person))
 	}
 	return out
 }

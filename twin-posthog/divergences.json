@@ -68,11 +68,11 @@
       "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s22; quirks ph-br-012, ph-br-028"
     },
     {
-      "route": "flag evaluation, cohort and flag-dependency properties",
-      "posthog": "Evaluates cohort membership and flag dependencies; a flag_evaluates_to condition on a flag id is true when the dependency is true and no_condition_match otherwise (observed 2026-12-02, ph-br-024); creating a flag that names a cohort or flag that does not exist is 400 (ph-br-020)",
-      "app_emulator": "Treats a condition set with a cohort or flag-dependency property as not matching, with the no-match reason",
-      "reason": "Cohort evaluation with a real cohort was not observed and cohort data is not modelled in the community emulator; the emulator does not evaluate flag dependencies, which PostHog was observed to do (ph-br-024)",
-      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16; quirks ph-br-024, ph-br-020; cohort evaluation with a real cohort was not observed"
+      "route": "flag evaluation, cohort properties and unobserved flag-dependency cases",
+      "posthog": "Evaluates cohort membership and flag dependencies; a flag_evaluates_to condition on a flag id is true when the dependency is true and no_condition_match otherwise (observed 2026-12-02, ph-br-024). PostHog's answer for a dependency value of false or a variant key, an inactive or soft-deleted dependency, a chain, and a cycle was not observed",
+      "app_emulator": "Evaluates a flag_evaluates_to condition by looking the flag up by id and evaluating it for the same user: true matches a dependency that serves true or any variant, false matches one that does not match, a string matches that variant (all inferred). An inactive dependency evaluates false, a soft-deleted or unknown one never matches, a chain is evaluated through, and a cycle does not match (inferred). Treats a condition set with a cohort property as not matching, with the no-match reason",
+      "reason": "Cohort evaluation with a real cohort was not observed and cohort data is not modelled in the community emulator. The flag-dependency cases beyond a true dependency were not observed, so the emulator's choices are inference, stated in the code",
+      "decision": "posthog-bp1, research/twins/posthog/build-plans/posthog-bp1.json s16; posthog-bp2 s05; quirks ph-br-024, ph-br-020"
     },
     {
       "route": "flag evaluation, group-aggregated flags",

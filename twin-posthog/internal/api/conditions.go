@@ -84,11 +84,18 @@ func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
 // several sets are out of rollout, the later one's index is reported; that tie
 // was not observed.
 //
-// Not modelled, and treated as not matching with the no-match reason
-// (recorded as divergences): cohort properties, whose vendor behaviour was not
-// observed, and group-aggregated flags or sets (aggregation_group_type_index
+// A flag-type property (a flag dependency) is evaluated through env
+// (matchFlagDependency). Not modelled, and treated as not matching with the
+// no-match reason (recorded as divergences): cohort properties, which need a
+// cohort store this emulator does not have, and group-aggregated flags or sets (aggregation_group_type_index
 // on the filters or on a set).
 func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
+	return (*flagEnv)(nil).evaluateConditions(flagKey, filters, bucketingID, person)
+}
+
+// evaluateConditions is evaluateConditions with the flags a flag-type property
+// can depend on. A nil env has none, so a flag-type property never matches.
+func (env *flagEnv) evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucketingID string, person map[string]any) conditionOutcome {
 	if len(filters.Groups) == 0 {
 		return conditionOutcome{Reason: flagReason{Code: reasonNoGroupType, Description: "No group type"}}
 	}
@@ -98,7 +105,7 @@ func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucket
 		reason := flagReason{Code: reasonNoConditionMatch, ConditionIndex: &idx, Description: "No matching condition set"}
 		switch {
 		case filters.AggregationGroupTypeIndex != nil || g.AggregationGroupTypeIndex != nil:
-		case !matchAllProperties(g.Properties, person):
+		case !env.matchAllProperties(g.Properties, bucketingID, person):
 		case !inRollout(flagKey, bucketingID, g.RolloutPercentage):
 			reason = flagReason{Code: reasonOutOfRolloutBound, ConditionIndex: &idx, Description: "Out of rollout bound"}
 		default:
@@ -122,7 +129,17 @@ func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucket
 // matchAllProperties is true when every property filter matches; an empty list
 // matches everyone.
 func matchAllProperties(props []map[string]any, person map[string]any) bool {
+	return (*flagEnv)(nil).matchAllProperties(props, "", person)
+}
+
+func (env *flagEnv) matchAllProperties(props []map[string]any, bucketingID string, person map[string]any) bool {
 	for _, p := range props {
+		if t, _ := p["type"].(string); t == "flag" {
+			if !env.matchFlagDependency(p, bucketingID, person) {
+				return false
+			}
+			continue
+		}
 		if !matchProperty(p, person) {
 			return false
 		}
