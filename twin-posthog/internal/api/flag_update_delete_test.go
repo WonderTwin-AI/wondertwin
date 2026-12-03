@@ -76,6 +76,31 @@ func TestFlagUpdateDelete(t *testing.T) {
 		}
 	})
 
+	t.Run("PUT and PATCH filters with groups gain aggregation_group_type_index null (ph-br-020)", func(t *testing.T) {
+		for _, method := range []string{http.MethodPatch, http.MethodPut} {
+			base := seed(t)
+			body := `{"key":"checkout","filters":{"groups":[{"properties":[]},{"properties":[],"aggregation_group_type_index":1}]}}`
+			resp, m, _ := sendFlag(t, method, base+flagsPath+"1/", body)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s status %d, want 200", method, resp.StatusCode)
+			}
+			_, got, _ := sendFlag(t, http.MethodGet, base+flagsPath+"1/", "")
+			for name, rec := range map[string]map[string]any{"response": m, "read": got} {
+				f := rec["filters"].(map[string]any)
+				if v, has := f["aggregation_group_type_index"]; !has || v != nil {
+					t.Errorf("%s %s filters aggregation_group_type_index = %v (present %v), want null", method, name, v, has)
+				}
+				g := f["groups"].([]any)
+				if v, has := g[0].(map[string]any)["aggregation_group_type_index"]; !has || v != nil {
+					t.Errorf("%s %s group 0 aggregation_group_type_index = %v (present %v), want null", method, name, v, has)
+				}
+				if v := g[1].(map[string]any)["aggregation_group_type_index"]; v != float64(1) {
+					t.Errorf("%s %s group 1 aggregation_group_type_index = %v, want 1 as sent", method, name, v)
+				}
+			}
+		}
+	})
+
 	t.Run("PATCH deleted true soft-deletes and the flag leaves the list", func(t *testing.T) {
 		base := seed(t)
 		resp, m, _ := sendFlag(t, http.MethodPatch, base+flagsPath+"1/", `{"deleted":true}`)

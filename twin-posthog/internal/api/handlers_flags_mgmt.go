@@ -355,7 +355,7 @@ func (h *Handler) updateFlag(w http.ResponseWriter, r *http.Request, replace boo
 			f.Tags = *req.Tags
 		}
 		if req.Filters != nil {
-			f.Filters = req.Filters
+			f.Filters = createFilters(req.Filters)
 		}
 		if req.Deleted != nil {
 			f.Deleted = *req.Deleted
