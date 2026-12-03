@@ -118,7 +118,8 @@ func matchAllProperties(props []map[string]any, person map[string]any) bool {
 // posthog-go v1.12.5 source implements (featureflags.go matchProperty): exact,
 // is_not, is_set, is_not_set, icontains, not_icontains, regex, not_regex, gt,
 // gte, lt and lte. A cohort or flag property, an unknown operator, a missing
-// key (except for is_not_set) and an invalid regular expression do not match.
+// key (except for is_not_set and is_not) and an invalid regular expression
+// do not match.
 //
 // Observed on the vendor service (ph-br-024, 2026-12-02): exact compares
 // strings case-insensitively, a list value matching any member the same way,
