@@ -25,8 +25,8 @@ const (
 
 // flagReason is the per-flag reason {code, condition_index, description}
 // evaluation answers. ConditionIndex is the zero-based index of the condition
-// set that matched, or on a miss of the last set evaluated (ph-br-023); it is
-// nil when the flag has no condition sets.
+// set that matched, or on a miss of the set whose way of missing decides the
+// reason (ph-br-023); it is nil when the flag has no condition sets.
 type flagReason struct {
 	Code           string `json:"code"`
 	ConditionIndex *int   `json:"condition_index"`
@@ -74,11 +74,15 @@ func decodeFilters(raw map[string]any) store.FeatureFlagFilters {
 // first matching set wins (ph-br-006, ph-br-010). A flag with no sets matches
 // no one and answers no_group_type with no condition index (ph-br-023).
 //
-// A miss reports the last set evaluated (ph-br-023: index 0 for a one-set
-// flag, 1 for a two-set flag): out_of_rollout_bound when that set's properties
-// matched but the rollout excluded the user, else no_condition_match.
-// INFERENCE: with several sets, the last set's way of missing decides the
-// code; only one-set and two-set misses were observed.
+// A set misses with out_of_rollout_bound when its properties matched but the
+// rollout excluded the user, else with no_condition_match. On a miss the
+// highest-priority way of missing decides the reason, out_of_rollout_bound over
+// no_condition_match, and among equal ones the later set's index is reported
+// (ph-br-023 and a follow-up probe 2026-12-02: index 0 for a one-set flag, 1
+// for a two-set flag missing on properties, and 0 for a two-set flag whose
+// set 0 was out of rollout and set 1 missed on properties). INFERENCE: when
+// several sets are out of rollout, the later one's index is reported; that tie
+// was not observed.
 //
 // Not modelled, and treated as not matching with the no-match reason
 // (recorded as divergences): cohort properties, whose vendor behaviour was not
@@ -88,31 +92,31 @@ func evaluateConditions(flagKey string, filters store.FeatureFlagFilters, bucket
 	if len(filters.Groups) == 0 {
 		return conditionOutcome{Reason: flagReason{Code: reasonNoGroupType, Description: "No group type"}}
 	}
-	var last flagReason
+	var miss flagReason
 	for i, g := range filters.Groups {
 		idx := i
-		last = flagReason{Code: reasonNoConditionMatch, ConditionIndex: &idx, Description: "No matching condition set"}
-		if filters.AggregationGroupTypeIndex != nil || g.AggregationGroupTypeIndex != nil {
-			continue
+		reason := flagReason{Code: reasonNoConditionMatch, ConditionIndex: &idx, Description: "No matching condition set"}
+		switch {
+		case filters.AggregationGroupTypeIndex != nil || g.AggregationGroupTypeIndex != nil:
+		case !matchAllProperties(g.Properties, person):
+		case !inRollout(flagKey, bucketingID, g.RolloutPercentage):
+			reason = flagReason{Code: reasonOutOfRolloutBound, ConditionIndex: &idx, Description: "Out of rollout bound"}
+		default:
+			return conditionOutcome{
+				Matched: true,
+				Group:   g,
+				Reason: flagReason{
+					Code:           reasonConditionMatch,
+					ConditionIndex: &idx,
+					Description:    fmt.Sprintf("Matched condition set %d", i+1),
+				},
+			}
 		}
-		if !matchAllProperties(g.Properties, person) {
-			continue
-		}
-		if !inRollout(flagKey, bucketingID, g.RolloutPercentage) {
-			last = flagReason{Code: reasonOutOfRolloutBound, ConditionIndex: &idx, Description: "Out of rollout bound"}
-			continue
-		}
-		return conditionOutcome{
-			Matched: true,
-			Group:   g,
-			Reason: flagReason{
-				Code:           reasonConditionMatch,
-				ConditionIndex: &idx,
-				Description:    fmt.Sprintf("Matched condition set %d", i+1),
-			},
+		if miss.Code != reasonOutOfRolloutBound || reason.Code == reasonOutOfRolloutBound {
+			miss = reason
 		}
 	}
-	return conditionOutcome{Reason: last}
+	return conditionOutcome{Reason: miss}
 }
 
 // matchAllProperties is true when every property filter matches; an empty list

@@ -26,9 +26,10 @@ func filtersFrom(t *testing.T, raw string) store.FeatureFlagFilters {
 // condition_match "Matched condition set N", no_condition_match "No matching
 // condition set"). Case handling of exact and is_not on an absent property
 // were observed on 2026-12-02 (ph-br-024), and so were the reason on a miss,
-// out_of_rollout_bound and no_group_type (ph-br-023); numeric strings,
-// is_not_set on an absent key and which set decides the code with several
-// sets are INFERENCE.
+// out_of_rollout_bound and no_group_type (ph-br-023), and a follow-up probe
+// the same day showed out_of_rollout_bound outranking a later set's
+// no_condition_match; numeric strings, is_not_set on an absent key and the
+// index reported when several sets are out of rollout are INFERENCE.
 func TestConditions(t *testing.T) {
 	t.Run("operators", func(t *testing.T) {
 		person := map[string]any{
@@ -155,7 +156,7 @@ func TestConditions(t *testing.T) {
 		}
 	})
 
-	t.Run("a miss reports the last set evaluated (ph-br-023)", func(t *testing.T) {
+	t.Run("a miss reports the set whose way of missing ranks highest (ph-br-023)", func(t *testing.T) {
 		pro := `{"properties":[{"key":"plan","operator":"exact","value":"pro","type":"person"}]`
 		two := filtersFrom(t, `{"groups":[`+pro+`},`+pro+`,"rollout_percentage":100}]}`)
 		out := evaluateConditions("f", two, "u", map[string]any{"plan": "free"})
@@ -174,12 +175,26 @@ func TestConditions(t *testing.T) {
 		if out.Reason.Code != "no_condition_match" {
 			t.Errorf("properties miss: %+v", out.Reason)
 		}
-		// INFERENCE: the last set decides the code. A later set that misses on
-		// properties after an earlier one that missed on rollout is no_condition_match.
-		mixed := filtersFrom(t, `{"groups":[`+pro+`,"rollout_percentage":0},{"properties":[{"key":"plan","operator":"exact","value":"team","type":"person"}]}]}`)
+		// Observed (follow-up probe 2026-12-02): out_of_rollout_bound outranks a
+		// later set's no_condition_match and keeps its own index.
+		team := `{"properties":[{"key":"plan","operator":"exact","value":"team","type":"person"}],"rollout_percentage":100}`
+		mixed := filtersFrom(t, `{"groups":[`+pro+`,"rollout_percentage":0},`+team+`]}`)
 		out = evaluateConditions("f", mixed, "u", map[string]any{"plan": "pro"})
-		if out.Reason.Code != "no_condition_match" || *out.Reason.ConditionIndex != 1 {
+		if out.Reason.Code != "out_of_rollout_bound" || out.Reason.ConditionIndex == nil || *out.Reason.ConditionIndex != 0 {
 			t.Errorf("mixed sets: %+v", out.Reason)
+		}
+		// The order of the sets does not change which way of missing wins.
+		reversed := filtersFrom(t, `{"groups":[`+team+`,`+pro+`,"rollout_percentage":0}]}`)
+		out = evaluateConditions("f", reversed, "u", map[string]any{"plan": "pro"})
+		if out.Reason.Code != "out_of_rollout_bound" || out.Reason.ConditionIndex == nil || *out.Reason.ConditionIndex != 1 {
+			t.Errorf("mixed sets, rollout miss last: %+v", out.Reason)
+		}
+		// INFERENCE: with several sets out of rollout, the later set's index is
+		// reported, as it is for several no_condition_match sets.
+		bothOut := filtersFrom(t, `{"groups":[`+pro+`,"rollout_percentage":0},`+pro+`,"rollout_percentage":0},`+team+`]}`)
+		out = evaluateConditions("f", bothOut, "u", map[string]any{"plan": "pro"})
+		if out.Reason.Code != "out_of_rollout_bound" || out.Reason.ConditionIndex == nil || *out.Reason.ConditionIndex != 1 {
+			t.Errorf("two sets out of rollout: %+v", out.Reason)
 		}
 	})
 
