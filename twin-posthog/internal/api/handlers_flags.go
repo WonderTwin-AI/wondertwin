@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/wondertwin-ai/wondertwin/twin-posthog/internal/store"
 	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
 )
 
@@ -77,17 +76,8 @@ func (h *Handler) Flags(w http.ResponseWriter, r *http.Request) {
 		person = req.DollarProperties
 	}
 
-	flags := h.store.GetFeatureFlags()
-	if keys := append(req.FlagKeys, req.FlagKeysToEval...); len(keys) > 0 {
-		wanted := make(map[string]store.FeatureFlag, len(keys))
-		for _, k := range keys {
-			if f, ok := flags[k]; ok {
-				wanted[k] = f
-			}
-		}
-		flags = wanted
-	}
-	results := evaluateFlags(flags, distinctID, person)
+	keys := append(append([]string{}, req.FlagKeys...), req.FlagKeysToEval...)
+	results := evaluateFlags(h.store.GetFeatureFlags(), keys, distinctID, person)
 
 	resp := map[string]any{
 		"errorsWhileComputingFlags": false,

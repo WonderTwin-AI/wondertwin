@@ -54,7 +54,7 @@ func TestFlagDependencies(t *testing.T) {
 			m[f.Key] = f
 		}
 		out := map[string]flagResult{}
-		for _, r := range evaluateFlags(m, "u", nil) {
+		for _, r := range evaluateFlags(m, nil, "u", nil) {
 			out[r.Key] = r
 		}
 		return out
@@ -90,6 +90,7 @@ func TestFlagDependencies(t *testing.T) {
 			"true on a variant":      {true, true},
 			"the variant key":        {"only", true},
 			"a different variant":    {"other", false},
+			"the variant in caps":    {"ONLY", false},
 			"false against a served": {false, false},
 		} {
 			got := eval(base, flagWith(2, "child", true, dependsOn("1", c.value), false))["child"]
@@ -137,6 +138,27 @@ func TestFlagDependencies(t *testing.T) {
 			if got[k].Enabled {
 				t.Errorf("%s matched through a cycle: %+v", k, got[k])
 			}
+		}
+	})
+
+	t.Run("every flag on a false-valued cycle fails, whichever is evaluated first (inference)", func(t *testing.T) {
+		got := eval(
+			flagWith(1, "a", true, dependsOn("2", false), false),
+			flagWith(2, "b", true, dependsOn("1", false), false),
+			flagWith(3, "self", true, dependsOn("3", false), false),
+			flagWith(4, "into", true, dependsOn("1", false), false),
+		)
+		for _, k := range []string{"a", "b", "self", "into"} {
+			if got[k].Enabled {
+				t.Errorf("%s matched through a cycle: %+v", k, got[k])
+			}
+		}
+	})
+
+	t.Run("a dependency without the flag_evaluates_to operator does not match", func(t *testing.T) {
+		child := flagWith(2, "child", true, `{"groups":[{"properties":[{"key":"1","type":"flag","value":true}],"rollout_percentage":100}]}`, false)
+		if got := eval(flagWith(1, "base", true, on, false), child)["child"]; got.Enabled {
+			t.Errorf("missing operator matched: %+v", got)
 		}
 	})
 

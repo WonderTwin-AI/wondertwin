@@ -48,10 +48,6 @@ func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]
 
 // evaluateFlag is evaluateFlag with the flags a dependency can name.
 func (env *flagEnv) evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
-	if env != nil {
-		env.visiting[flag.ID] = true
-		defer delete(env.visiting, flag.ID)
-	}
 	res := flagResult{
 		Key:         flag.Key,
 		ID:          flag.ID,
@@ -212,13 +208,18 @@ func (r flagResult) v4() map[string]any {
 	}
 }
 
-// evaluateFlags evaluates every flag the evaluation routes see, in key order.
-// Soft-deleted flags are not evaluated. The vendor's survey-targeting flags
-// are evaluated like any other (ph-br-007).
-func evaluateFlags(flags map[string]store.FeatureFlag, bucketingID string, person map[string]any) []flagResult {
+// evaluateFlags evaluates the flags the evaluation routes see, in key order:
+// every flag when only is empty, else the flags only names. A flag dependency
+// sees every flag either way. Soft-deleted flags are not evaluated. The
+// vendor's survey-targeting flags are evaluated like any other (ph-br-007).
+func evaluateFlags(flags map[string]store.FeatureFlag, only []string, bucketingID string, person map[string]any) []flagResult {
+	wanted := make(map[string]bool, len(only))
+	for _, k := range only {
+		wanted[k] = true
+	}
 	keys := make([]string, 0, len(flags))
 	for k, f := range flags {
-		if !f.Deleted {
+		if !f.Deleted && (len(only) == 0 || wanted[k]) {
 			keys = append(keys, k)
 		}
 	}

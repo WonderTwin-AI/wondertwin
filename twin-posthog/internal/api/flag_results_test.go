@@ -236,7 +236,7 @@ func TestEvaluationResults(t *testing.T) {
 			"gone":  {Key: "gone", Enabled: true, Deleted: true},
 			"c-var": {Key: "c-var", Enabled: true, Variant: "blue", Payload: "p"},
 		}
-		results := evaluateFlags(flags, "u", nil)
+		results := evaluateFlags(flags, nil, "u", nil)
 		var order []string
 		for _, r := range results {
 			order = append(order, r.Key)
