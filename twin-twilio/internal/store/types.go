@@ -1,6 +1,8 @@
 // Package store defines the Twilio twin's state types and in-memory store.
 package store
 
+import "time"
+
 // Message represents a Twilio SMS message.
 type Message struct {
 	SID          string       `json:"sid"`
@@ -33,17 +35,25 @@ const (
 
 // Verification represents a Twilio Verify verification attempt.
 type Verification struct {
-	SID        string  `json:"sid"`
-	ServiceSID string  `json:"service_sid"`
-	To         string  `json:"to"`
-	Channel    string  `json:"channel"`
-	Status     string  `json:"status"`
-	Code       string  `json:"-"` // hidden from API responses
-	Valid      bool    `json:"valid"`
-	CreatedAt  ISOTime `json:"date_created"`
-	UpdatedAt  ISOTime `json:"date_updated"`
-	ExpiresAt  ISOTime `json:"date_expires"`
-	URL        string  `json:"url"`
+	SID          string        `json:"sid"`
+	ServiceSID   string        `json:"service_sid"`
+	To           string        `json:"to"`
+	Channel      string        `json:"channel"`
+	Status       string        `json:"status"`
+	Code         string        `json:"-"` // hidden from API responses
+	Valid        bool          `json:"valid"`
+	SendAttempts []SendAttempt `json:"send_code_attempts"`
+	CreatedAt    ISOTime       `json:"date_created"`
+	UpdatedAt    ISOTime       `json:"date_updated"`
+	ExpiresAt    ISOTime       `json:"date_expires"`
+	URL          string        `json:"url"`
+}
+
+// SendAttempt is one delivery of a code. Time keeps its milliseconds (env-009).
+type SendAttempt struct {
+	AttemptSID string    `json:"attempt_sid"`
+	Channel    string    `json:"channel"`
+	Time       time.Time `json:"time"`
 }
 
 // Verification status constants matching Twilio Verify lifecycle.

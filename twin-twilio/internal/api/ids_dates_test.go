@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -116,7 +117,7 @@ func TestDateFormats(t *testing.T) {
 }
 
 // Records created in the same second keep their creation order across a state
-// export and load, so the verification check still finds the newest one.
+// export and load, and each restored verification is still found by its number.
 func TestStateRestoreKeepsSameSecondOrder(t *testing.T) {
 	cfg := &twincore.Config{Name: "twin-twilio-test"}
 	twin := twincore.New(cfg)
@@ -131,7 +132,7 @@ func TestStateRestoreKeepsSameSecondOrder(t *testing.T) {
 
 	var created []string
 	for i := 0; i < 5; i++ {
-		code, ver := twilioPostForm(t, tc, verifySvcPath("/Verifications"), map[string]string{"To": "+15005550006", "Channel": "sms"})
+		code, ver := twilioPostForm(t, tc, verifySvcPath("/Verifications"), map[string]string{"To": fmt.Sprintf("+1500555%04d", i), "Channel": "sms"})
 		if code != 201 {
 			t.Fatalf("verification create: %d %v", code, ver)
 		}
@@ -160,11 +161,13 @@ func TestStateRestoreKeepsSameSecondOrder(t *testing.T) {
 		t.Fatalf("restored order %v, created order %v", got, created)
 	}
 
-	code, check := twilioPostForm(t, tc, verifySvcPath("/VerificationCheck"), map[string]string{"To": "+15005550006", "Code": "000000"})
-	if code != 200 {
-		t.Fatalf("verification check: %d %v", code, check)
-	}
-	if check["sid"] != created[len(created)-1] {
-		t.Fatalf("check used %v, newest verification is %v", check["sid"], created[len(created)-1])
+	for i, sid := range created {
+		code, check := twilioPostForm(t, tc, verifySvcPath("/VerificationCheck"), map[string]string{"To": fmt.Sprintf("+1500555%04d", i), "Code": "000000"})
+		if code != 200 {
+			t.Fatalf("verification check %d: %d %v", i, code, check)
+		}
+		if check["sid"] != sid {
+			t.Fatalf("check %d used %v, restored verification is %v", i, check["sid"], sid)
+		}
 	}
 }

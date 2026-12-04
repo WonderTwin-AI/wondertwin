@@ -33,8 +33,8 @@ for product in (client.api, client.messaging, client.verify, client.lookups):
 results = []
 
 
-def admin(method, path):
-    resp = requests.request(method, BASE + path, timeout=10)
+def admin(method, path, body=None):
+    resp = requests.request(method, BASE + path, json=body, timeout=10)
     resp.raise_for_status()
     return resp.json() if resp.content else None
 
@@ -123,6 +123,41 @@ def _():
         assert e.status == 400 and e.code == 60200, f"status {e.status} code {e.code}"
         return
     raise AssertionError("an out of range CodeLength did not raise")
+
+
+@case("verify: a started verification is pending and can be fetched")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="start")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    assert started.status == "pending" and started.valid is False, f"{started.status!r} {started.valid!r}"
+    assert len(started.send_code_attempts) == 1 and started.send_code_attempts[0]["channel"] == "sms"
+    fetched = client.verify.v2.services(svc.sid).verifications(started.sid).fetch()
+    assert fetched.sid == started.sid and fetched.status == "pending", f"{fetched.sid!r} {fetched.status!r}"
+
+
+@case("verify: a second start to one number answers 429 code 60203")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="cap")
+    client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    try:
+        client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    except TwilioRestException as e:
+        assert e.status == 429 and e.code == 60203, f"status {e.status} code {e.code}"
+        return
+    raise AssertionError("a second start did not raise")
+
+
+@case("verify: a verification older than ten minutes answers 404")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="expiry")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    admin("POST", "/admin/time/advance", {"duration": "11m"})
+    try:
+        client.verify.v2.services(svc.sid).verifications(started.sid).fetch()
+    except TwilioRestException as e:
+        assert e.status == 404 and e.code == 20404, f"status {e.status} code {e.code}"
+        return
+    raise AssertionError("an aged verification did not raise")
 
 
 @case("an unrouted path answers a JSON 404 with no credential")
