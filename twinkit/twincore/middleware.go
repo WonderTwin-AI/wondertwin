@@ -189,9 +189,18 @@ type Middleware struct {
 	TokenRegistry *TokenRegistry
 
 	// CORSAllowHeaders replaces the default Access-Control-Allow-Headers list
-	// when set. A twin whose clients send vendor headers (posthog-js and the
-	// PostHog SDKs) sets it so a browser preflight for those headers passes.
+	// when set, so a browser preflight for a twin's vendor headers passes.
 	CORSAllowHeaders string
+
+	// CORSEchoRequest makes the middleware answer as a vendor that reflects
+	// the caller instead of advertising a fixed policy: a request with an
+	// Origin gets that Origin back with Access-Control-Allow-Credentials true
+	// (and Vary: Origin), a preflight answers 200 with an empty body and
+	// echoes Access-Control-Request-Headers verbatim, so any header is
+	// allowed. Off by default, so no other twin's answer changes. A preflight
+	// naming no headers carries no Allow-Headers, and Allow-Origin is * when
+	// there is no Origin.
+	CORSEchoRequest bool
 }
 
 // defaultCORSAllowHeaders is the preflight allow list when a twin sets none.
@@ -213,6 +222,10 @@ func NewMiddleware(cfg *Config, logger *slog.Logger) *Middleware {
 // CORS adds permissive CORS headers (appropriate for a test twin).
 func (m *Middleware) CORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if m.CORSEchoRequest {
+			m.echoCORS(w, r, next)
+			return
+		}
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		allow := m.CORSAllowHeaders
@@ -228,6 +241,28 @@ func (m *Middleware) CORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// echoCORS answers CORS by reflecting the request (see CORSEchoRequest).
+func (m *Middleware) echoCORS(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	h := w.Header()
+	if origin := r.Header.Get("Origin"); origin != "" {
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Set("Access-Control-Allow-Credentials", "true")
+		h.Add("Vary", "Origin")
+	} else {
+		h.Set("Access-Control-Allow-Origin", "*")
+	}
+	if r.Method != http.MethodOptions {
+		next.ServeHTTP(w, r)
+		return
+	}
+	h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+	if allow := r.Header.Get("Access-Control-Request-Headers"); allow != "" {
+		h.Set("Access-Control-Allow-Headers", allow)
+	}
+	h.Set("Access-Control-Max-Age", "3600")
+	w.WriteHeader(http.StatusOK)
 }
 
 // statusRecorder captures the status code written by downstream handlers.
