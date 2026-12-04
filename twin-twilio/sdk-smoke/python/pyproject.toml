@@ -1,0 +1,12 @@
+[project]
+name = "twin-twilio-sdk-smoke-python"
+version = "0.0.0"
+description = "Runs the Twilio app emulator's flows through the official twilio-python SDK."
+requires-python = ">=3.10"
+dependencies = ["twilio==9.12.0", "requests"]
+
+[tool.uv]
+package = false
+# 9.12.0 is the pinned SDK (2026-10-12); exclude-newer only holds back transitive dependencies.
+exclude-newer = "7 days"
+exclude-newer-package = { certifi = "0 days", twilio = "0 days" }

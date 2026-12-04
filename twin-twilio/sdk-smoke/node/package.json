@@ -1,0 +1,13 @@
+{
+  "name": "twin-twilio-sdk-smoke-node",
+  "private": true,
+  "description": "twilio-node smoke suite for the Twilio app emulator (test-only).",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "twilio": "6.2.0"
+  }
+}
