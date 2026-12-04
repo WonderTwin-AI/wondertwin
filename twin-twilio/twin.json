@@ -1,10 +1,10 @@
 {
   "name": "twilio",
-  "description": "Simulates the Twilio Messaging and Verify API surfaces, including SMS message send/retrieve and phone number verification workflows.",
+  "description": "Simulates the Twilio Verify v2 service, verification and check routes, plus the Messages and Messaging Services create and list routes the SDKs call.",
   "category": "messaging",
   "sdk": {
     "package": "github.com/twilio/twilio-go",
-    "version": "v1"
+    "version": "v1.32.0"
   },
   "default_port": 4112
 }

@@ -1,0 +1,99 @@
+{
+  "name": "Twilio app emulator health, Verify service, verification and check",
+  "description": "Checks the app emulator is healthy, creates a Verify service, starts a verification, reads the seeded code and checks it.",
+  "setup": {
+    "reset": ["twilio"]
+  },
+  "steps": [
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:{{twins.twilio.port}}/admin/health"
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.status": "ok"
+        }
+      }
+    },
+    {
+      "name": "Create a Verify service",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:{{twins.twilio.port}}/v2/Services",
+        "headers": {
+          "Authorization": "Basic QUN0ZXN0OnRva2Vu",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        "body": "FriendlyName=Scenario"
+      },
+      "capture": {
+        "service_sid": "$.sid"
+      },
+      "assert": {
+        "status": 201,
+        "body": {
+          "$.friendly_name": "Scenario",
+          "$.code_length": 6
+        }
+      }
+    },
+    {
+      "name": "Start a verification",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:{{twins.twilio.port}}/v2/Services/{{service_sid}}/Verifications",
+        "headers": {
+          "Authorization": "Basic QUN0ZXN0OnRva2Vu",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        "body": "To=%2B15005550006&Channel=sms"
+      },
+      "assert": {
+        "status": 201,
+        "body": {
+          "$.status": "pending",
+          "$.valid": false,
+          "$.channel": "sms"
+        }
+      }
+    },
+    {
+      "name": "Read the seeded code",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:{{twins.twilio.port}}/admin/verifications?to=%2B15005550006"
+      },
+      "capture": {
+        "code": "$.verifications[0].code"
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.total": 1
+        }
+      }
+    },
+    {
+      "name": "Check the code",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:{{twins.twilio.port}}/v2/Services/{{service_sid}}/VerificationCheck",
+        "headers": {
+          "Authorization": "Basic QUN0ZXN0OnRva2Vu",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        "body": "To=%2B15005550006&Code={{code}}"
+      },
+      "assert": {
+        "status": 200,
+        "body": {
+          "$.status": "approved",
+          "$.valid": true
+        }
+      }
+    }
+  ]
+}

@@ -2,17 +2,36 @@
   "display_name": "Twilio",
   "vendor_domain": "twilio.com",
   "category": "communications",
-  "description": "Simulates the Twilio Messaging and Verify API surfaces, including SMS message send/retrieve and phone number verification workflows.",
+  "description": "Simulates the Twilio Verify v2 service, verification and check routes, plus the Messages and Messaging Services create and list routes the SDKs call.",
   "sdk_target": {
     "primary": {
       "package": "github.com/twilio/twilio-go",
       "language": "go",
-      "version": "v1",
+      "version": "v1.32.0",
       "api_version": "2010-04-01",
       "repo_url": "https://github.com/twilio/twilio-go",
       "docs_url": "https://www.twilio.com/docs/libraries/reference/twilio-go"
     },
-    "additional": []
+    "additional": [
+      {
+        "package": "twilio",
+        "language": "python",
+        "version": "9.12.0",
+        "repo_url": "https://github.com/twilio/twilio-python",
+        "compatibility": "tested",
+        "last_validated": "2026-12-03",
+        "validation_method": "scenario_suite"
+      },
+      {
+        "package": "twilio",
+        "language": "javascript",
+        "version": "6.2.0",
+        "repo_url": "https://github.com/twilio/twilio-node",
+        "compatibility": "tested",
+        "last_validated": "2026-12-03",
+        "validation_method": "scenario_suite"
+      }
+    ]
   },
   "service_surface": {
     "openapi_spec": {
@@ -22,12 +41,15 @@
     },
     "auth_pattern": "basic",
     "has_webhooks": false,
-    "resource_count": 2
+    "resource_count": 3
   },
   "coverage": {
     "resources_implemented": [
+      "verify_services",
+      "verifications",
+      "verification_checks",
       "messages",
-      "verify"
+      "messaging_services"
     ],
     "resources_not_implemented": [
       "calls",
@@ -35,9 +57,9 @@
       "accounts",
       "conferences",
       "recordings",
-      "queues"
-    ],
-    "estimated_coverage_pct": 5
+      "queues",
+      "lookups"
+    ]
   },
   "generation": {
     "method": "manual",
@@ -52,5 +74,10 @@
   "twin_id": "twin-twilio",
   "vendor_certification": {
     "status": "none"
+  },
+  "lifecycle": {
+    "release_type": "stable",
+    "maintenance_status": "active",
+    "changelog": "Follow-up to 0.1.0, released 2026-02-18. It brings the Twilio Verify v2 routes to Twilio's behaviour. It targets Verify v2 as Twilio answered in November 2026 and the official SDKs twilio-python 9.12.0 and twilio-node 6.2.0 (0.1.0 targeted twilio-go v1; twilio-go v1.32.0 is the primary target and is not driven by the checks).\n\n### What changed since 0.1.0\n- Verify services: create, fetch, update, list and delete. Ids are VA followed by 32 hex characters, dates are ISO 8601, lists use the meta envelope with a default page size of 50, and a deleted service answers 404. Create with no FriendlyName answers 400 code 20001, and an out of range CodeLength answers 400 code 60200\n- Verifications: a new verification answers 201 with status pending, valid false and a send_code_attempts list. A second verification to one number answers 429 code 60203 until the first is approved or ages out after about ten minutes. An aged out verification answers 404\n- Checks: a wrong code answers 200 pending. The sixth wrong check answers 429 code 60202 and the verification reads max_attempts_reached. A correct code answers approved, and the verification then answers 404 on fetch, check and cancel. Updating Status to canceled works, including after max_attempts_reached\n- Errors: every route answers in Twilio's JSON error shape (code, message, more_info, status) with the X-Twilio-Error-Code, Twilio-Request-Id, Twilio-Request-Duration and Twilio-Concurrent-Requests headers. An unrouted path answers 404 code 20404 with no credential, and a wrong method answers 405 code 20004\n- Behaviour changes for 0.1.0 callers: ids are a two letter prefix and 32 hex characters, dates use each product's Twilio format, and lists answer in Twilio's envelopes\n\n### Unchanged from 0.1.0\n- Messages: send, fetch, list, update and delete behave as in 0.1.0 apart from the error shape, the list envelope, and the id and date formats above. They were built from Twilio's documentation and OpenAPI description and have never been compared with Twilio\n- Messaging Services: create and list behave as in 0.1.0 apart from the same error shape, list envelope, and id and date formats. They were built from documentation and have never been compared with Twilio\n\n### Supported\n- Verify v2: services (create, fetch, update, delete, list), verifications (create, fetch, update) and verification checks\n- Messages and Messaging Services create and list, as above\n- State inspection, reset, seeding and a controllable clock through /admin. A seeded Verify code is readable at /admin/verifications, so a test needs no real SMS\n\n### Verified\n- Official SDKs twilio-python 9.12.0 and twilio-node 6.2.0: 15 of 15 cases each against the app emulator\n- Through LocalStack: not run\n- Live comparison with Twilio: Verify was compared with Twilio's answers in November 2026. Messages and Messaging Services are not compared\n\n### Not modelled\n- Account state: trial restrictions, the Trust Hub compliance profile requirement and verified-recipient rules\n- Authentication: any non-empty credential is accepted, and a missing one answers 401\n- Twilio's test credentials and magic numbers\n- Verify channels other than sms are accepted with a seeded code and never delivered; TOTP, push, passkeys and bearer tokens are not served\n- Status callbacks and inbound message webhooks\n- Scheduled messages, message cancel, sending through a Messaging Service, Messaging Service fetch, update and delete, and the sender pool\n- Lookup, Calls and Media. Every deliberate difference from Twilio is listed in twin-twilio/divergences.json\n\n### Known issues\n- A Verify request to a service id that does not exist is accepted, with a six digit code"
   }
 }
