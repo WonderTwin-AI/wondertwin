@@ -6,7 +6,14 @@ change grew with the number of app emulators, and one emulator's flaky test
 could block a PR that never touched it. This picks the packages a change can
 reach and leaves the rest to the scheduled full run in ci.yml.
 
-USAGE. select-tests [BASE]   (BASE defaults to origin/main)
+USAGE. select-tests [BASE]                  (BASE defaults to origin/main)
+       select-tests --module DIR [BASE]
+
+--module DIR answers for a nested Go module the root `go test ./...` never
+reaches (twinkit/ has its own go.mod). It prints `./...` when the change
+touches DIR/ or cannot be worked out, and nothing when DIR/ is untouched,
+because nothing outside a module can change what its own tests check. The
+scheduled full run in ci.yml tests it regardless.
 
 Prints one import path per line, or the single line `./...` when the answer
 is "everything". The reason goes to stderr. It never exits non-zero on a
@@ -155,8 +162,37 @@ def select(base: str) -> tuple[list[str], str]:
     return sorted(selected), reason
 
 
+def select_module(module: str, base: str) -> bool:
+    """Whether the change touches the nested module at module/."""
+    global ROOT
+    ROOT = Path(run("git", "rev-parse", "--show-toplevel").strip())
+    files = changed_files(base)
+    if not files:
+        raise Unknown(f"no changes against {base}")
+    prefix = module.strip("/") + "/"
+    return any(path.startswith(prefix) for path in files)
+
+
 def main() -> int:
-    base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
+    args = sys.argv[1:]
+    if args[:1] == ["--module"]:
+        if len(args) < 2:
+            sys.exit("usage: select-tests --module DIR [BASE]")
+        module, base = args[1], (args[2] if len(args) > 2 else "origin/main")
+        try:
+            touched = select_module(module, base)
+        except Exception as why:  # noqa: BLE001
+            print(f"select-tests: {module} everything ({why})", file=sys.stderr)
+            print(EVERYTHING)
+            return 0
+        if touched:
+            print(f"select-tests: {module} changed", file=sys.stderr)
+            print(EVERYTHING)
+        else:
+            print(f"select-tests: {module} unchanged, skipped", file=sys.stderr)
+        return 0
+
+    base = args[0] if args else "origin/main"
     try:
         pkgs, reason = select(base)
     # Anything unexpected is a selection it cannot vouch for, not a crash:
