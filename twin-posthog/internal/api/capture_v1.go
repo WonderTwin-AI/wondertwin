@@ -190,7 +190,8 @@ func parseCaptureV1(h http.Header, body []byte) (*CaptureBatchV1, *captureV1Erro
 		if field != "" {
 			// One bad event rejects the whole request, though the service
 			// README describes a per-event drop (ph-br-001, observed for
-			// event; the other fields are INFERENCE).
+			// event; ph-br-015 for uuid and timestamp; distinct_id is
+			// INFERENCE).
 			return nil, v1Err(http.StatusBadRequest, "request_parsing_error",
 				"Failed to parse request body: batch[%d].%s is missing.", i, field)
 		}
@@ -213,6 +214,8 @@ type rawCaptureV1El struct {
 }
 
 // event returns the event, or the name of the first required key it lacks.
+// event, uuid, distinct_id and timestamp are required: event was observed to
+// be (ph-br-001), uuid and timestamp too (ph-br-015); distinct_id is inferred.
 func (r rawCaptureV1El) event() (CaptureEventV1, string) {
 	switch {
 	case r.Event == nil:
@@ -223,14 +226,16 @@ func (r rawCaptureV1El) event() (CaptureEventV1, string) {
 		return CaptureEventV1{}, "distinct_id"
 	case r.Timestamp == nil:
 		return CaptureEventV1{}, "timestamp"
-	case r.Properties == nil:
-		return CaptureEventV1{}, "properties"
-	case r.Options == nil:
-		return CaptureEventV1{}, "options"
+	}
+	// properties and options are optional: the vendor stores an event without
+	// either (ph-br-015, observed 2026-12-02).
+	props := r.Properties
+	if props == nil {
+		props = map[string]any{}
 	}
 	return CaptureEventV1{
 		Event: *r.Event, UUID: *r.UUID, DistinctID: *r.DistinctID, Timestamp: *r.Timestamp,
-		SessionID: r.SessionID, WindowID: r.WindowID, Properties: r.Properties, Options: r.Options,
+		SessionID: r.SessionID, WindowID: r.WindowID, Properties: props, Options: r.Options,
 	}, ""
 }
 

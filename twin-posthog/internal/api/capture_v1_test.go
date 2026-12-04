@@ -94,6 +94,30 @@ func TestParseCaptureV1(t *testing.T) {
 		}
 	})
 
+	t.Run("an event without options and without properties is accepted (ph-br-015)", func(t *testing.T) {
+		body := `{"created_at":"` + v1Time + `","batch":[{"event":"pv","uuid":"` + v1UUID + `","distinct_id":"u1","timestamp":"` + v1Time + `"}]}`
+		got, err := parseCaptureV1(v1Headers(nil), []byte(body))
+		if err != nil {
+			t.Fatalf("err %+v", err)
+		}
+		if e := got.Batch[0]; e.Properties == nil || len(e.Properties) != 0 || e.Options != nil {
+			t.Errorf("event = %+v, want empty non-nil properties and nil options", e)
+		}
+	})
+
+	t.Run("uuid and timestamp stay required (ph-br-015)", func(t *testing.T) {
+		for _, c := range []struct{ key, body string }{
+			{"uuid", `{"event":"pv","distinct_id":"u1","timestamp":"` + v1Time + `"}`},
+			{"timestamp", `{"event":"pv","uuid":"` + v1UUID + `","distinct_id":"u1"}`},
+		} {
+			_, err := parseCaptureV1(v1Headers(nil), []byte(`{"created_at":"`+v1Time+`","batch":[`+c.body+`]}`))
+			if err == nil || err.Status != 400 || err.Code != "request_parsing_error" ||
+				err.Description != "Failed to parse request body: batch[0]."+c.key+" is missing." {
+				t.Errorf("%s: err = %+v", c.key, err)
+			}
+		}
+	})
+
 	t.Run("an all-zeros uuid is accepted (ph-br-003)", func(t *testing.T) {
 		zero := "00000000-0000-0000-0000-000000000000"
 		body := `{"created_at":"` + v1Time + `","batch":[{"event":"pv","uuid":"` + zero + `","distinct_id":"u1","timestamp":"` + v1Time + `","options":{},"properties":{}}]}`
