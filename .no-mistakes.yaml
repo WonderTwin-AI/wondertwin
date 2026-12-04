@@ -26,9 +26,9 @@
 # PRs and the full suite on main and nightly. The selector prints ./... when it
 # cannot tell, and the `||` covers it failing outright. twinkit is its own
 # module, which `go test ./...` at the root never reaches, so its tests run
-# on every gate run after the selection.
+# after the selection only when the branch touches twinkit/ (`--module`).
 commands:
-  test: 'pkgs=$(./scripts/select-tests origin/main) || pkgs=./...; go test $pkgs -count=1 -timeout 120s && cd twinkit && go test ./... -count=1 -timeout 120s'
+  test: 'pkgs=$(./scripts/select-tests origin/main) || pkgs=./...; go test $pkgs -count=1 -timeout 120s && { tk=$(./scripts/select-tests --module twinkit origin/main) || tk=./...; [ -z "$tk" ] || { cd twinkit && go test $tk -count=1 -timeout 120s; }; }'
   lint: 'golangci-lint cache clean && golangci-lint run ./... && go vet ./... && go run ./cmd/validate-schemas/ && { test -z "$(gofmt -l .)" || { echo "unformatted files (run gofmt -w .):"; gofmt -l .; exit 1; }; }'
   format: "gofmt -w ."
 
