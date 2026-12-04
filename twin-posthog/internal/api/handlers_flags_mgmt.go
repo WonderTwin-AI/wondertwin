@@ -148,6 +148,10 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	if !validFlagKey(w, req.Key) {
 		return
 	}
+	if p := h.createFlagProblem(*req.Key, req.Filters); p != nil {
+		flagValidationError(w, p.Code, p.Detail, p.Attr)
+		return
+	}
 
 	active := true
 	if req.Active != nil {
