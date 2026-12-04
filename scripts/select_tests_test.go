@@ -234,3 +234,82 @@ func TestSelectTestsOutsideARepo(t *testing.T) {
 		t.Errorf("selected %v, want [./...]", got)
 	}
 }
+
+// --module answers whether a nested module's own tests need to run. The
+// direction that must not regress is the same: a change it cannot read
+// runs the module's tests rather than skipping them.
+func TestSelectTestsModule(t *testing.T) {
+	everything := []string{"./..."}
+	tests := []struct {
+		name   string
+		change func(t *testing.T, root string)
+		base   string
+		want   []string
+	}{
+		{
+			name: "a twinkit change runs twinkit",
+			change: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, "twinkit/state/state.go"), "package state\n\nconst X = 1\n")
+				commitAll(t, root)
+			},
+			want: everything,
+		},
+		{
+			name: "a twinkit dependency bump runs twinkit",
+			change: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, "twinkit/go.sum"), "example.com/dep v1.0.0 h1:x\n")
+				commitAll(t, root)
+			},
+			want: everything,
+		},
+		{
+			name: "a PostHog-only change skips twinkit",
+			change: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, "twin-posthog/internal/api/api.go"), "package api\n\nconst X = 1\n")
+				commitAll(t, root)
+			},
+		},
+		{
+			name: "a root shared change skips twinkit",
+			change: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, "internal/config/config.go"), "package config\n\nconst X = 1\n")
+				commitAll(t, root)
+			},
+		},
+		{
+			name: "an uncommitted twinkit change runs twinkit",
+			change: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, "twinkit/state/new.go"), "package state\n")
+			},
+			want: everything,
+		},
+		{
+			name: "a base that does not resolve runs twinkit",
+			change: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, "twin-posthog/internal/api/api.go"), "package api\n\nconst X = 1\n")
+				commitAll(t, root)
+			},
+			base: "origin/no-such-branch",
+			want: everything,
+		},
+		{
+			name:   "an empty diff runs twinkit",
+			change: func(t *testing.T, root string) {},
+			want:   everything,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newFixture(t)
+			tc.change(t, root)
+			base := tc.base
+			if base == "" {
+				base = "main"
+			}
+			if got := selectTests(t, root, "--module", "twinkit", base); !slices.Equal(got, tc.want) {
+				t.Errorf("selected %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

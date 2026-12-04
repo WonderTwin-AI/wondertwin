@@ -62,6 +62,34 @@ jobs:
           # shellcheck disable=SC2086
           go test $pkgs -count=1 -timeout 120s
 
+      - name: Test twinkit when it changed
+        # twinkit is its own module (twinkit/go.mod), so `go test ./...` at
+        # the root never reaches it. Nothing outside twinkit/ can change what
+        # its own tests check, so a PR or a push runs them only when its diff
+        # touches twinkit/; the selector says so, and runs them when it
+        # cannot tell. The nightly schedule and manual runs always do, which
+        # covers a toolchain change the diff cannot show.
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          pkgs=./...
+          case "$EVENT" in
+            pull_request)
+              git fetch --quiet origin "$BASE_REF"
+              pkgs=$(./scripts/select-tests --module twinkit "origin/$BASE_REF") || pkgs=./... ;;
+            push)
+              pkgs=$(./scripts/select-tests --module twinkit "$BEFORE") || pkgs=./... ;;
+          esac
+          if [ -z "$pkgs" ]; then
+            echo "twinkit/ unchanged; its tests run nightly"
+            exit 0
+          fi
+          cd twinkit
+          # shellcheck disable=SC2086
+          go test $pkgs -count=1 -timeout 120s
+
       - name: Validate twin schemas
         run: go run ./cmd/validate-schemas/
 
