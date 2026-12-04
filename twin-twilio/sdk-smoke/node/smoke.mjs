@@ -72,5 +72,21 @@ await check("verify: a wrong code stays pending", async () => {
   assert.ok(checked.status === "pending" && !checked.valid, `status ${checked.status} valid ${checked.valid}`);
 });
 
+await check("verify: a missing service raises 404 code 20404", async () => {
+  await assert.rejects(client.verify.v2.services("VA" + "0".repeat(32)).fetch(), (e) => {
+    assert.equal(e.status, 404);
+    assert.equal(e.code, 20404);
+    return true;
+  });
+});
+
+await check("an unrouted path answers a JSON 404 with no credential", async () => {
+  const resp = await fetch(base + "/2010-04-01/Nothing.json");
+  const body = await resp.json();
+  assert.ok(resp.status === 404 && body.code === 20404 && body.status === 404, `${resp.status} ${JSON.stringify(body)}`);
+  assert.equal(resp.headers.get("x-twilio-error-code"), "20404");
+  assert.ok(resp.headers.get("twilio-request-id").startsWith("RQ"));
+});
+
 for (const r of results) console.log(JSON.stringify(r));
 process.exit(results.every((r) => r.pass) ? 0 : 1);

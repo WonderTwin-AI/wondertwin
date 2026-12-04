@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -210,19 +209,6 @@ func verificationResponse(v store.Verification) map[string]any {
 		"date_updated": v.UpdatedAt,
 		"url":          v.URL,
 	}
-}
-
-// twilioError writes a Twilio-style error response.
-func twilioError(w http.ResponseWriter, status int, code int, message string) {
-	resp := map[string]any{
-		"code":    code,
-		"message": message,
-		"status":  status,
-	}
-	data, _ := json.Marshal(resp)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	w.Write(data)
 }
 
 // generateCode generates a deterministic numeric code of the given
