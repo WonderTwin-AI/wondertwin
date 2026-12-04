@@ -15,6 +15,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -306,8 +307,11 @@ func main() {
 			return fmt.Errorf("seed smoke-inactive: status %d", resp.StatusCode)
 		}
 		got, err := c.GetFeatureFlag(posthog.FeatureFlagPayload{Key: "smoke-inactive", DistinctId: "u8"})
-		if err != nil && got == nil {
+		if errors.Is(err, posthog.ErrFlagNotFound) {
 			return nil // the flag is absent from the answer: not found, so off
+		}
+		if err != nil {
+			return err
 		}
 		if got == true {
 			return fmt.Errorf("inactive flag evaluated true")
