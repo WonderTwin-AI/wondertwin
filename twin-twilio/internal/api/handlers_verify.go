@@ -74,7 +74,7 @@ func (h *Handler) CreateVerification(w http.ResponseWriter, r *http.Request) {
 		twilioError(w, http.StatusBadRequest, 60200, "Invalid parameter `To`: "+to)
 		return
 	}
-	// One verification per number on a service until it ages out (thr-002).
+	// One verification per number on a service until it ages out or is approved (thr-002).
 	if _, capped := h.findLiveVerification(serviceSID, to); capped {
 		twilioError(w, http.StatusTooManyRequests, 60203, "Max send attempts reached")
 		return
