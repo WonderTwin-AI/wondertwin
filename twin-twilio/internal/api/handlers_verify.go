@@ -3,12 +3,48 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wondertwin-ai/wondertwin/twin-twilio/internal/store"
 	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
 )
+
+// verifyChannels are the channels Verify accepts. Only the SMS send was observed;
+// the rest are accepted and seed a code the same way, with no delivery (del-004).
+var verifyChannels = map[string]bool{"sms": true, "call": true, "email": true, "whatsapp": true, "sna": true}
+
+var e164 = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
+
+// liveVerification returns a verification that has not aged out. A verification
+// past its time to live no longer exists: Twilio answers 404 and the kit clock
+// drives it, so /admin/time/advance expires one (life-002).
+func (h *Handler) liveVerification(sid string) (store.Verification, bool) {
+	v, ok := h.store.Verifications.Get(sid)
+	if !ok {
+		return v, false
+	}
+	if !h.store.Clock.Now().Before(v.ExpiresAt.Time) {
+		h.store.Verifications.Delete(sid)
+		return v, false
+	}
+	return v, true
+}
+
+// findLiveVerification returns the newest live verification for a number on a service.
+func (h *Handler) findLiveVerification(serviceSID, to string) (store.Verification, bool) {
+	all := h.store.Verifications.List()
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].To == to && all[i].ServiceSID == serviceSID {
+			if v, ok := h.liveVerification(all[i].SID); ok {
+				return v, true
+			}
+		}
+	}
+	return store.Verification{}, false
+}
 
 // CreateVerification handles POST /v2/Services/{ServiceSid}/Verifications
 // Sends a verification code to the given phone number.
@@ -22,36 +58,50 @@ func (h *Handler) CreateVerification(w http.ResponseWriter, r *http.Request) {
 
 	to := r.FormValue("To")
 	channel := r.FormValue("Channel")
-	if to == "" {
-		twilioError(w, http.StatusBadRequest, 60200, "A 'To' phone number or email is required.")
+	switch {
+	case to == "":
+		missingParam(w, "To")
+		return
+	case channel == "":
+		missingParam(w, "Channel")
+		return
+	case !verifyChannels[channel]:
+		twilioError(w, http.StatusBadRequest, 60200, "Invalid parameter: Channel")
+		return
+	case channel == "email" && !strings.Contains(to, "@"), channel != "email" && !e164.MatchString(to):
+		twilioError(w, http.StatusBadRequest, 60200, "Invalid parameter `To`: "+to)
 		return
 	}
-	if channel == "" {
-		channel = "sms"
+	// One verification per number on a service until it ages out (thr-002).
+	if _, capped := h.findLiveVerification(serviceSID, to); capped {
+		twilioError(w, http.StatusTooManyRequests, 60203, "Max send attempts reached")
+		return
 	}
 
+	length := 6
+	if svc, ok := h.store.VerifyServices.Get(serviceSID); ok {
+		length = svc.CodeLength
+	}
 	now := h.store.Clock.Now()
 	sid := h.store.NewSID("VE")
-	code := h.generateCode(6)
 	ttl := time.Duration(h.store.OTPTTLSeconds) * time.Second
 
 	v := store.Verification{
-		SID:        sid,
-		ServiceSID: serviceSID,
-		To:         to,
-		Channel:    channel,
-		Status:     store.VerificationStatusPending,
-		Code:       code,
-		Valid:      false,
-		CreatedAt:  store.ISO(now),
-		UpdatedAt:  store.ISO(now),
-		ExpiresAt:  store.ISO(now.Add(ttl)),
-		URL:        fmt.Sprintf("/v2/Services/%s/Verifications/%s", serviceSID, sid),
+		SID:          sid,
+		ServiceSID:   serviceSID,
+		To:           to,
+		Channel:      channel,
+		Status:       store.VerificationStatusPending,
+		Code:         h.generateCode(length),
+		SendAttempts: []store.SendAttempt{{AttemptSID: h.store.NewSID("VL"), Channel: channel, Time: now.UTC()}},
+		CreatedAt:    store.ISO(now),
+		UpdatedAt:    store.ISO(now),
+		ExpiresAt:    store.ISO(now.Add(ttl)),
+		URL:          fmt.Sprintf("/v2/Services/%s/Verifications/%s", serviceSID, sid),
 	}
-
 	h.store.Verifications.Set(sid, v)
 
-	twincore.JSON(w, http.StatusCreated, h.verificationResponse(v))
+	twincore.JSON(w, http.StatusCreated, h.verificationResponse(r, v))
 }
 
 // CheckVerification handles POST /v2/Services/{ServiceSid}/VerificationCheck
@@ -113,28 +163,17 @@ func (h *Handler) CheckVerification(w http.ResponseWriter, r *http.Request) {
 	found.UpdatedAt = store.ISO(now)
 	h.store.Verifications.Set(found.SID, *found)
 
-	twincore.JSON(w, http.StatusOK, h.verificationResponse(*found))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, *found))
 }
 
 // GetVerification handles GET /v2/Services/{ServiceSid}/Verifications/{Sid}
 func (h *Handler) GetVerification(w http.ResponseWriter, r *http.Request) {
-	sid := chi.URLParam(r, "Sid")
-
-	v, ok := h.store.Verifications.Get(sid)
-	if !ok {
-		twilioError(w, http.StatusNotFound, 20404, "Verification not found.")
+	v, ok := h.liveVerification(chi.URLParam(r, "Sid"))
+	if !ok || v.ServiceSID != chi.URLParam(r, "ServiceSid") {
+		resourceNotFound(w, r)
 		return
 	}
-
-	// Check if expired
-	now := h.store.Clock.Now()
-	if v.Status == store.VerificationStatusPending && now.After(v.ExpiresAt.Time) {
-		v.Status = store.VerificationStatusExpired
-		v.UpdatedAt = store.ISO(now)
-		h.store.Verifications.Set(v.SID, v)
-	}
-
-	twincore.JSON(w, http.StatusOK, h.verificationResponse(v))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, v))
 }
 
 // AdminListVerifications handles GET /admin/verifications
@@ -189,23 +228,35 @@ func (h *Handler) AdminExpireVerification(w http.ResponseWriter, r *http.Request
 	v.UpdatedAt = store.ISO(h.store.Clock.Now())
 	h.store.Verifications.Set(sid, v)
 
-	twincore.JSON(w, http.StatusOK, h.verificationResponse(v))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, v))
 }
 
-// verificationResponse creates a Twilio-compatible verification response.
-// The code is never included in API responses.
-func (h *Handler) verificationResponse(v store.Verification) map[string]any {
+// verificationResponse creates a Twilio-compatible verification response with the
+// observed field set (env-009). The code is never included.
+func (h *Handler) verificationResponse(r *http.Request, v store.Verification) map[string]any {
+	attempts := make([]map[string]any, len(v.SendAttempts))
+	for i, a := range v.SendAttempts {
+		attempts[i] = map[string]any{
+			"attempt_sid": a.AttemptSID,
+			"channel":     a.Channel,
+			"time":        a.Time.UTC().Format("2006-01-02T15:04:05.000Z"),
+		}
+	}
 	return map[string]any{
-		"sid":          v.SID,
-		"service_sid":  v.ServiceSID,
-		"account_sid":  h.store.AccountSID,
-		"to":           v.To,
-		"channel":      v.Channel,
-		"status":       v.Status,
-		"valid":        v.Valid,
-		"date_created": v.CreatedAt,
-		"date_updated": v.UpdatedAt,
-		"url":          v.URL,
+		"sid":                v.SID,
+		"service_sid":        v.ServiceSID,
+		"account_sid":        h.store.AccountSID,
+		"to":                 v.To,
+		"channel":            v.Channel,
+		"status":             v.Status,
+		"valid":              v.Valid,
+		"lookup":             map[string]any{"carrier": nil},
+		"amount":             nil,
+		"payee":              nil,
+		"send_code_attempts": attempts,
+		"date_created":       v.CreatedAt,
+		"date_updated":       v.UpdatedAt,
+		"url":                requestOrigin(r) + v.URL,
 	}
 }
 

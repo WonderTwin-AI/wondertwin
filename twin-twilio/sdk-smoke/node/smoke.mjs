@@ -25,8 +25,12 @@ for (const product of [client.api, client.messaging, client.verify, client.looku
 }
 const results = [];
 
-async function admin(method, path) {
-  const resp = await fetch(base + path, { method });
+async function admin(method, path, body) {
+  const resp = await fetch(base + path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
   assert.ok(resp.ok, `${method} ${path} answered ${resp.status}`);
   const text = await resp.text();
   return text ? JSON.parse(text) : null;
@@ -106,6 +110,36 @@ await check("verify: service validation answers 400 with Twilio's codes", async 
   await assert.rejects(client.verify.v2.services(svc.sid).update({ codeLength: 99 }), (e) => {
     assert.equal(e.status, 400);
     assert.equal(e.code, 60200);
+    return true;
+  });
+});
+
+await check("verify: a started verification is pending and can be fetched", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "start" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  assert.ok(started.status === "pending" && started.valid === false, `${started.status} ${started.valid}`);
+  assert.ok(started.sendCodeAttempts.length === 1 && started.sendCodeAttempts[0].channel === "sms");
+  const fetched = await client.verify.v2.services(svc.sid).verifications(started.sid).fetch();
+  assert.ok(fetched.sid === started.sid && fetched.status === "pending", `${fetched.sid} ${fetched.status}`);
+});
+
+await check("verify: a second start to one number answers 429 code 60203", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "cap" });
+  await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  await assert.rejects(client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" }), (e) => {
+    assert.equal(e.status, 429);
+    assert.equal(e.code, 60203);
+    return true;
+  });
+});
+
+await check("verify: a verification older than ten minutes answers 404", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "expiry" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  await admin("POST", "/admin/time/advance", { duration: "11m" });
+  await assert.rejects(client.verify.v2.services(svc.sid).verifications(started.sid).fetch(), (e) => {
+    assert.equal(e.status, 404);
+    assert.equal(e.code, 20404);
     return true;
   });
 });

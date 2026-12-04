@@ -197,5 +197,5 @@ func (h *Handler) UpdateVerification(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	twincore.JSON(w, http.StatusOK, h.verificationResponse(v))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, v))
 }
