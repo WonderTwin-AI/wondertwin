@@ -17,12 +17,11 @@
 #   twin-twilio/sdk-smoke/run.sh             # build and run against a fresh binary
 #   BINARY=/path/to/twin-twilio run.sh       # run against an existing binary
 #   PORT=4112 run.sh                         # choose the port (default 4112)
-#   ALLOW_SKIP=1 run.sh                      # exit 0 when an SDK could not run
 #
 # Needs go, uv and node (with npm). An SDK whose toolchain is missing, or whose
 # install fails (for example offline), is reported as "skipped" with the reason
-# and is never counted as a pass. A skip makes the run exit non-zero unless
-# ALLOW_SKIP=1. Prints a markdown pass/fail table.
+# and is never counted as a pass. A skip makes the run exit non-zero. Prints a
+# markdown pass/fail table.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -106,12 +105,7 @@ cells = [got.get(s, "not run") for got in rows.values() for s in sdks if s not i
 cells = [c for c in cells if c != "n/a"]
 passed = sum(c == "pass" for c in cells)
 print(f"\n{passed}/{len(cells)} passed" + (f", {len(skipped)} SDK(s) skipped" if skipped else ""))
-if skipped:
-    import os
-    if os.environ.get("ALLOW_SKIP") != "1":
-        sys.exit(1)
-    sys.exit(0 if passed == len(cells) else 1)
-sys.exit(0 if cells and passed == len(cells) else 1)
+sys.exit(0 if cells and not skipped and passed == len(cells) else 1)
 PY
 
 if [ "$status" -ne 0 ]; then
