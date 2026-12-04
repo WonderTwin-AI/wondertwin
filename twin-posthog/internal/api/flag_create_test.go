@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -168,6 +169,71 @@ func TestFlagCreate(t *testing.T) {
 		}
 	})
 
+	t.Run("create refuses what the vendor refuses (ph-br-020)", func(t *testing.T) {
+		const group = `{"properties":[%s],"rollout_percentage":100}`
+		cases := []struct {
+			name, body, code, detail, attr string
+		}{
+			{"a key with other characters", `{"key":"bad key!"}`, "invalid_key",
+				"Only letters, numbers, hyphens (-) & underscores (_) are allowed.", "key"},
+			{"groups that is a string", `{"key":"g","filters":{"groups":"x"}}`, "invalid_input",
+				"groups must be a list, got str", "filters"},
+			{"groups that is a number (type name inferred)", `{"key":"g","filters":{"groups":3}}`, "invalid_input",
+				"groups must be a list, got int", "filters"},
+			{"groups that is an object (type name inferred)", `{"key":"g","filters":{"groups":{}}}`, "invalid_input",
+				"groups must be a list, got dict", "filters"},
+			{"a cohort that does not exist", `{"key":"g","filters":{"groups":[` +
+				strings.Replace(group, "%s", `{"key":"id","type":"cohort","value":999999999}`, 1) + `]}}`,
+				"cohort_does_not_exist", "Cohort with id 999999999 does not exist", "filters"},
+			{"a flag dependency on a flag that does not exist", `{"key":"g","filters":{"groups":[` +
+				strings.Replace(group, "%s", `{"key":"999999999","type":"flag","operator":"flag_evaluates_to","value":true}`, 1) + `]}}`,
+				"invalid_input", "Flag dependency references non-existent flag with ID 999999999", "filters"},
+		}
+		for _, tc := range cases {
+			srv, _ := setupPostHog(t)
+			resp, m := postFlag(t, srv.URL, tc.body)
+			if resp.StatusCode != http.StatusBadRequest || m["type"] != "validation_error" || m["code"] != tc.code ||
+				m["detail"] != tc.detail || m["attr"] != tc.attr {
+				t.Errorf("%s: status %d body %v", tc.name, resp.StatusCode, m)
+			}
+			if n := storedFlagCount(t, srv.URL); n != 0 {
+				t.Errorf("%s: %d flags stored, want none", tc.name, n)
+			}
+		}
+	})
+
+	t.Run("a flag dependency on a flag that exists is accepted, a deleted one is not", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		_, base := postFlag(t, srv.URL, `{"key":"base"}`)
+		id := int(base["id"].(float64))
+		dep := fmt.Sprintf(`{"key":"%%s","filters":{"groups":[{"properties":[{"key":"%d","type":"flag","operator":"flag_evaluates_to","value":true}]}]}}`, id)
+		if resp, m := postFlag(t, srv.URL, fmt.Sprintf(dep, "child")); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("dependency on a live flag: status %d %v", resp.StatusCode, m)
+		}
+		sendFlag(t, http.MethodPatch, srv.URL+flagsPath+fmt.Sprint(id)+"/", `{"deleted":true}`)
+		if resp, _ := postFlag(t, srv.URL, fmt.Sprintf(dep, "orphan")); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("dependency on a deleted flag: status %d, want 400 (inferred)", resp.StatusCode)
+		}
+	})
+
+	t.Run("keys with letters, numbers, hyphens and underscores are accepted", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		for _, k := range []string{"a", "A-b_9", "multi-word_key-2"} {
+			if resp, _ := postFlag(t, srv.URL, `{"key":"`+k+`"}`); resp.StatusCode != http.StatusCreated {
+				t.Errorf("key %q: status %d, want 201", k, resp.StatusCode)
+			}
+		}
+	})
+
+	t.Run("update does not apply the create validation (not observed)", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		postFlag(t, srv.URL, `{"key":"a"}`)
+		resp, _, _ := sendFlag(t, http.MethodPatch, srv.URL+flagsPath+"1/", `{"key":"has space"}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("PATCH with a key with a space: status %d, want 200 (validation is create only)", resp.StatusCode)
+		}
+	})
+
 	t.Run("ids rise from 1 and the project id in the path is ignored", func(t *testing.T) {
 		srv, _ := setupPostHog(t)
 		_, a := postFlag(t, srv.URL, `{"key":"a"}`)
@@ -220,4 +286,17 @@ func TestFlagCreate(t *testing.T) {
 			t.Errorf("created flag is not in /admin/feature-flags")
 		}
 	})
+}
+
+func storedFlagCount(t *testing.T, base string) int {
+	t.Helper()
+	resp, err := http.Get(base + flagsPath)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var m struct {
+		Results []any `json:"results"`
+	}
+	_ = json.Unmarshal([]byte(bodyOf(t, resp)), &m)
+	return len(m.Results)
 }
