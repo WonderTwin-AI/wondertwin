@@ -176,26 +176,3 @@ func (h *Handler) DeleteVerifyService(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
-
-// UpdateVerification handles POST /v2/Services/{ServiceSid}/Verifications/{Sid}
-// Used to cancel a pending verification.
-func (h *Handler) UpdateVerification(w http.ResponseWriter, r *http.Request) {
-	sid := chi.URLParam(r, "Sid")
-	v, ok := h.store.Verifications.Get(sid)
-	if !ok {
-		twilioError(w, http.StatusNotFound, 20404, "Verification not found")
-		return
-	}
-
-	if err := r.ParseForm(); err == nil {
-		if status := r.FormValue("Status"); status == "canceled" {
-			if v.Status == store.VerificationStatusPending {
-				v.Status = store.VerificationStatusCanceled
-				v.UpdatedAt = store.ISO(h.store.Clock.Now())
-				h.store.Verifications.Set(sid, v)
-			}
-		}
-	}
-
-	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, v))
-}

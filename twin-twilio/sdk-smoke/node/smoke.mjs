@@ -144,6 +144,54 @@ await check("verify: a verification older than ten minutes answers 404", async (
   });
 });
 
+async function expectError(fn, status, code) {
+  await assert.rejects(fn(), (e) => {
+    assert.equal(e.status, status);
+    assert.equal(e.code, code);
+    return true;
+  });
+}
+
+await check("verify: the sixth wrong check answers 429 code 60202 and the verification reads max_attempts_reached", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "cap" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  const wrong = (await codeFor("+15005550006")) !== "000000" ? "000000" : "111111";
+  const checks = client.verify.v2.services(svc.sid).verificationChecks;
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await checks.create({ to: "+15005550006", code: wrong })).status, "pending");
+  }
+  await expectError(() => checks.create({ to: "+15005550006", code: wrong }), 429, 60202);
+  assert.equal((await client.verify.v2.services(svc.sid).verifications(started.sid).fetch()).status, "max_attempts_reached");
+});
+
+await check("verify: a canceled verification reads canceled and a check on it answers 404", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "cancel" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  const canceled = await client.verify.v2.services(svc.sid).verifications(started.sid).update({ status: "canceled" });
+  assert.equal(canceled.status, "canceled");
+  assert.equal((await client.verify.v2.services(svc.sid).verifications(started.sid).fetch()).status, "canceled");
+  const code = await codeFor("+15005550006");
+  await expectError(() => client.verify.v2.services(svc.sid).verificationChecks.create({ to: "+15005550006", code }), 404, 20404);
+});
+
+await check("verify: an approved verification answers 404 on fetch, check and cancel", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "approved" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  const code = await codeFor("+15005550006");
+  const approved = await client.verify.v2.services(svc.sid).verificationChecks.create({ to: "+15005550006", code });
+  assert.ok(approved.status === "approved" && approved.valid === true, `${approved.status} ${approved.valid}`);
+  await expectError(() => client.verify.v2.services(svc.sid).verifications(started.sid).fetch(), 404, 20404);
+  await expectError(() => client.verify.v2.services(svc.sid).verificationChecks.create({ to: "+15005550006", code }), 404, 20404);
+  await expectError(() => client.verify.v2.services(svc.sid).verifications(started.sid).update({ status: "canceled" }), 404, 20404);
+});
+
+await check("verify: a verification can be approved by an update", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "update-approve" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  const approved = await client.verify.v2.services(svc.sid).verifications(started.sid).update({ status: "approved" });
+  assert.ok(approved.status === "approved" && approved.valid === true, `${approved.status} ${approved.valid}`);
+});
+
 await check("an unrouted path answers a JSON 404 with no credential", async () => {
   const resp = await fetch(base + "/2010-04-01/Nothing.json");
   const body = await resp.json();
