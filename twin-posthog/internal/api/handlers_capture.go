@@ -310,7 +310,7 @@ func (h *Handler) Decide(w http.ResponseWriter, r *http.Request) {
 	// does there. A request with no distinct_id evaluates for the empty id:
 	// whether /decide answers 400 for it as /flags does was not observed
 	// (INFERENCE).
-	results := evaluateFlags(h.store.GetFeatureFlags(), req.DistinctID, req.PersonProperties)
+	results := evaluateFlags(h.store.GetFeatureFlags(), nil, req.DistinctID, req.PersonProperties)
 	featureFlags, featureFlagPayloads := legacyFlags(results)
 
 	twincore.JSON(w, http.StatusOK, map[string]any{

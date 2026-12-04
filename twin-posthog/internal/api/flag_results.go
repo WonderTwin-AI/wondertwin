@@ -43,6 +43,11 @@ type flagResult struct {
 // reasons are the observed ones; a flag that is not active answers disabled
 // without evaluating (INFERENCE).
 func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
+	return (*flagEnv)(nil).evaluateFlag(flag, bucketingID, person)
+}
+
+// evaluateFlag is evaluateFlag with the flags a dependency can name.
+func (env *flagEnv) evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]any) flagResult {
 	res := flagResult{
 		Key:         flag.Key,
 		ID:          flag.ID,
@@ -69,7 +74,7 @@ func evaluateFlag(flag store.FeatureFlag, bucketingID string, person map[string]
 	}
 
 	filters := decodeFilters(flag.Filters)
-	out := evaluateConditions(flag.Key, filters, bucketingID, person)
+	out := env.evaluateConditions(flag.Key, filters, bucketingID, person)
 	res.Reason = out.Reason
 	if !out.Matched {
 		return res
@@ -203,20 +208,26 @@ func (r flagResult) v4() map[string]any {
 	}
 }
 
-// evaluateFlags evaluates every flag the evaluation routes see, in key order.
-// Soft-deleted flags are not evaluated. The vendor's survey-targeting flags
-// are evaluated like any other (ph-br-007).
-func evaluateFlags(flags map[string]store.FeatureFlag, bucketingID string, person map[string]any) []flagResult {
+// evaluateFlags evaluates the flags the evaluation routes see, in key order:
+// every flag when only is empty, else the flags only names. A flag dependency
+// sees every flag either way. Soft-deleted flags are not evaluated. The
+// vendor's survey-targeting flags are evaluated like any other (ph-br-007).
+func evaluateFlags(flags map[string]store.FeatureFlag, only []string, bucketingID string, person map[string]any) []flagResult {
+	wanted := make(map[string]bool, len(only))
+	for _, k := range only {
+		wanted[k] = true
+	}
 	keys := make([]string, 0, len(flags))
 	for k, f := range flags {
-		if !f.Deleted {
+		if !f.Deleted && (len(only) == 0 || wanted[k]) {
 			keys = append(keys, k)
 		}
 	}
 	sort.Strings(keys)
+	env := newFlagEnv(flags)
 	out := make([]flagResult, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, evaluateFlag(flags[k], bucketingID, person))
+		out = append(out, env.evaluateFlag(flags[k], bucketingID, person))
 	}
 	return out
 }

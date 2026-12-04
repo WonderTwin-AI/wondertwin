@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -125,6 +126,22 @@ func TestFlagsRoute(t *testing.T) {
 		_, m, _ := postFlags(t, base+"/flags/?v=2", `{"api_key":"phc_x","distinct_id":"u1","flag_keys":["all"]}`)
 		if flags := m["flags"].(map[string]any); len(flags) != 1 || flags["all"] == nil {
 			t.Errorf("flags = %v, want only all", flags)
+		}
+	})
+
+	t.Run("flag_keys_to_evaluate still evaluates a dependency outside the list", func(t *testing.T) {
+		srv, _ := setupPostHog(t)
+		_, base := postFlag(t, srv.URL, `{"key":"base","filters":{"groups":[{"properties":[],"rollout_percentage":100}]}}`)
+		id := strconv.Itoa(int(base["id"].(float64)))
+		postFlag(t, srv.URL, `{"key":"child","filters":{"groups":[{"properties":[{"key":"`+id+`","type":"flag","operator":"flag_evaluates_to","value":true}],"rollout_percentage":100}]}}`)
+		_, m, _ := postFlags(t, srv.URL+"/flags/?v=2", `{"api_key":"phc_x","distinct_id":"u1","flag_keys_to_evaluate":["child"]}`)
+		flags := m["flags"].(map[string]any)
+		if len(flags) != 1 {
+			t.Fatalf("flags = %v, want only child", flags)
+		}
+		child := flags["child"].(map[string]any)
+		if child["enabled"] != true || child["reason"].(map[string]any)["code"] != "condition_match" {
+			t.Errorf("child = %v, want enabled with condition_match", child)
 		}
 	})
 
