@@ -20,11 +20,13 @@ build-all: build build-twins ## Build wt CLI and all twins
 clean: ## Remove build artifacts
 	rm -rf bin/ dist/
 
-test: ## Run all tests
+test: ## Run all tests, twinkit included (it is its own module)
 	go test ./... -count=1
+	cd twinkit && go test ./... -count=1
 
-test-changed: ## Run the tests a change against origin/main can affect
+test-changed: ## Run the tests a change against origin/main can affect, plus twinkit
 	go test $$(./scripts/select-tests origin/main) -count=1
+	cd twinkit && go test ./... -count=1
 
 vet: ## Run go vet
 	go vet ./...
