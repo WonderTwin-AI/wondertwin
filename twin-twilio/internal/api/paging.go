@@ -37,7 +37,10 @@ func parsePageParams(q url.Values) pageParams {
 
 // window returns the slice of items on the page and its start offset.
 func window[T any](items []T, p pageParams) ([]T, int) {
-	start := min(p.Page*p.PageSize, len(items))
+	start := len(items)
+	if p.Page <= len(items)/p.PageSize {
+		start = p.Page * p.PageSize
+	}
 	end := min(start+p.PageSize, len(items))
 	out := make([]T, end-start)
 	copy(out, items[start:end])

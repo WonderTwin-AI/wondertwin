@@ -100,6 +100,20 @@ func TestPage2010(t *testing.T) {
 			t.Errorf("negative page %d", p.Page)
 		}
 	})
+
+	t.Run("a page far past the end is empty rather than a crash", func(t *testing.T) {
+		for _, q := range []string{"Page=9223372036854775807&PageSize=2", "Page=10000000000000000&PageSize=1000"} {
+			r := httptest.NewRequest("GET", path+"?"+q, nil)
+			for name, got := range map[string]map[string]any{
+				"2010": page2010(r, "messages", rows(5), sidOf),
+				"meta": pageMeta(r, "messages", rows(5), sidOf),
+			} {
+				if n := len(got["messages"].([]row)); n != 0 {
+					t.Errorf("%s %q: %d rows, want none", name, q, n)
+				}
+			}
+		}
+	})
 }
 
 func mustQuery(t *testing.T, s string) url.Values {
