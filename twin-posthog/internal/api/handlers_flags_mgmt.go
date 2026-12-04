@@ -120,7 +120,8 @@ func flagCreator() map[string]any {
 // CreateFeatureFlag handles POST /api/projects/{project_id}/feature_flags/.
 // It answers 201 with the full flag record, version 1, filters as sent
 // (ph-br-009). A missing key answers 400 code required, and a key held by a
-// flag that is not deleted answers 400 code unique with attr key. The project
+// flag that is not deleted answers 400 code unique with attr key. The other
+// create refusals (ph-br-020) are listed on createFlagProblem. The project
 // id in the path is accepted and ignored: the emulator holds one project.
 func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	var req struct {
