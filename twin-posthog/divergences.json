@@ -187,6 +187,13 @@
       "decision": "audit finding 1 (2026-12-02); quirks ph-ee-004, ph-ee-005, ph-ee-006"
     },
     {
+      "route": "POST /batch/ and the other capture routes, request body size",
+      "posthog": "A /batch request has no limit on the number of events, but the whole request body must be under 20 MB by default (the server setting DATA_UPLOAD_MAX_MEMORY_SIZE); the status and wording of a refusal were not observed (ph-ee-011, hypothesis from the capture docs, not observed)",
+      "app_emulator": "Refuses a body over 5 MiB on the wire, or over 20 MiB once decompressed, with 400 and the capture error envelope. The wire limit is lower than PostHog's documented 20 MB, the status and wording are inferred, and the limit is not the one PostHog applies to a compressed body",
+      "reason": "The limit was documented but never probed, so the emulator picked ceilings that guard memory in tests; a test that sends a body between 5 MiB and 20 MB is refused here and may not be by PostHog",
+      "decision": "audit finding (2026-12-03); quirk ph-ee-011"
+    },
+    {
       "route": "/admin/*",
       "posthog": "No such routes",
       "app_emulator": "Serves the fleet-standard operator routes plus /admin/events, /admin/persons, /admin/aliases, /admin/groups, /admin/feature-flags, and POST /admin/seed",

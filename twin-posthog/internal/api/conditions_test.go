@@ -21,7 +21,7 @@ func filtersFrom(t *testing.T, raw string) store.FeatureFlagFilters {
 }
 
 // TestConditions holds flag condition matching (D9, condition half) against
-// the operators the pinned posthog-go v1.12.5 source implements and the
+// the operators the posthog-go source (read at v1.12.5; the build now targets v1.44.1) implements and the
 // per-flag reason the vendor answers (ph-br-010, observed 2026-11-16:
 // condition_match "Matched condition set N", no_condition_match "No matching
 // condition set"). Case handling of exact and is_not on an absent property
