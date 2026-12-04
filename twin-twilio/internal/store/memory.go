@@ -87,50 +87,74 @@ func New() *MemoryStore {
 	}
 }
 
+// snapshot is the persisted state. Order records each store's insertion
+// order, because SIDs are random and dates keep whole seconds only.
+type snapshot struct {
+	Messages       map[string]Message       `json:"messages"`
+	Verifications  map[string]Verification  `json:"verifications"`
+	VerifyServices map[string]VerifyService `json:"verify_services,omitempty"`
+	Order          snapshotOrder            `json:"order"`
+}
+
+type snapshotOrder struct {
+	Messages       []string `json:"messages,omitempty"`
+	Verifications  []string `json:"verifications,omitempty"`
+	VerifyServices []string `json:"verify_services,omitempty"`
+}
+
 // Snapshot returns the full state as a JSON-serializable value.
 func (s *MemoryStore) Snapshot() any {
-	return struct {
-		Messages       map[string]Message       `json:"messages"`
-		Verifications  map[string]Verification  `json:"verifications"`
-		VerifyServices map[string]VerifyService `json:"verify_services,omitempty"`
-	}{
+	return snapshot{
 		Messages:       s.Messages.Snapshot(),
 		Verifications:  s.Verifications.Snapshot(),
 		VerifyServices: s.VerifyServices.Snapshot(),
+		Order: snapshotOrder{
+			Messages:       s.Messages.ListIDs(),
+			Verifications:  s.Verifications.ListIDs(),
+			VerifyServices: s.VerifyServices.ListIDs(),
+		},
 	}
 }
 
 // LoadState replaces the full state from a JSON body.
 func (s *MemoryStore) LoadState(data []byte) error {
-	var snap struct {
-		Messages       map[string]Message       `json:"messages"`
-		Verifications  map[string]Verification  `json:"verifications"`
-		VerifyServices map[string]VerifyService `json:"verify_services"`
-	}
+	var snap snapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return err
 	}
 	if snap.Messages != nil {
-		loadInCreationOrder(s.Messages, snap.Messages, func(m Message) time.Time { return m.DateCreated.Time })
+		loadInCreationOrder(s.Messages, snap.Messages, snap.Order.Messages, func(m Message) time.Time { return m.DateCreated.Time })
 	}
 	if snap.Verifications != nil {
-		loadInCreationOrder(s.Verifications, snap.Verifications, func(v Verification) time.Time { return v.CreatedAt.Time })
+		loadInCreationOrder(s.Verifications, snap.Verifications, snap.Order.Verifications, func(v Verification) time.Time { return v.CreatedAt.Time })
 	}
 	if snap.VerifyServices != nil {
-		loadInCreationOrder(s.VerifyServices, snap.VerifyServices, func(v VerifyService) time.Time { return v.DateCreated.Time })
+		loadInCreationOrder(s.VerifyServices, snap.VerifyServices, snap.Order.VerifyServices, func(v VerifyService) time.Time { return v.DateCreated.Time })
 	}
 	return nil
 }
 
-// loadInCreationOrder replaces st with items ordered by creation time, SID as
-// tiebreak. SIDs are random, so their string order says nothing about age, and
-// handlers read List() as oldest first.
-func loadInCreationOrder[T any](st *pkgstate.Store[T], items map[string]T, created func(T) time.Time) {
+// loadInCreationOrder replaces st with items in the recorded insertion order.
+// Items the order does not list (seeds written without one) follow, by
+// creation time with SID as tiebreak. Handlers read List() as oldest first.
+func loadInCreationOrder[T any](st *pkgstate.Store[T], items map[string]T, order []string, created func(T) time.Time) {
+	rank := make(map[string]int, len(order))
+	for i, id := range order {
+		rank[id] = i
+	}
 	ids := make([]string, 0, len(items))
 	for id := range items {
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool {
+		ri, iok := rank[ids[i]]
+		rj, jok := rank[ids[j]]
+		if iok != jok {
+			return iok
+		}
+		if iok {
+			return ri < rj
+		}
 		ti, tj := created(items[ids[i]]), created(items[ids[j]])
 		if !ti.Equal(tj) {
 			return ti.Before(tj)

@@ -1,11 +1,18 @@
 package api_test
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/wondertwin-ai/wondertwin/twin-twilio/internal/api"
+	"github.com/wondertwin-ai/wondertwin/twin-twilio/internal/store"
+	"github.com/wondertwin-ai/wondertwin/twinkit/admin"
 	"github.com/wondertwin-ai/wondertwin/twinkit/testutil"
+	"github.com/wondertwin-ai/wondertwin/twinkit/twincore"
 )
 
 var (
@@ -105,5 +112,59 @@ func TestDateFormats(t *testing.T) {
 	}
 	if s, _ := upd["date_updated"].(string); !isoZRe.MatchString(s) {
 		t.Errorf("updated date_updated %q is not ISO 8601 with Z", s)
+	}
+}
+
+// Records created in the same second keep their creation order across a state
+// export and load, so the verification check still finds the newest one.
+func TestStateRestoreKeepsSameSecondOrder(t *testing.T) {
+	cfg := &twincore.Config{Name: "twin-twilio-test"}
+	twin := twincore.New(cfg)
+	memStore := store.New()
+	memStore.Rand = twin.Rand
+	memStore.Clock.Pin(time.Date(2026, 11, 15, 17, 0, 0, 0, time.UTC))
+	api.NewHandler(memStore, twin.Middleware()).Routes(twin.Router)
+	admin.NewHandler(memStore, twin.Middleware(), memStore.Clock).Routes(twin.Router)
+	srv := httptest.NewServer(twin.Router)
+	t.Cleanup(srv.Close)
+	tc := testutil.NewTwinClient(t, srv)
+
+	var created []string
+	for i := 0; i < 5; i++ {
+		code, ver := twilioPostForm(t, tc, verifySvcPath("/Verifications"), map[string]string{"To": "+15005550006", "Channel": "sms"})
+		if code != 201 {
+			t.Fatalf("verification create: %d %v", code, ver)
+		}
+		created = append(created, ver["sid"].(string))
+	}
+
+	state := tc.Get("/admin/state")
+	state.AssertStatus(200)
+	if resp := tc.Post("/admin/state", json.RawMessage(state.Body)); resp.StatusCode != 200 {
+		t.Fatalf("load state: %d %s", resp.StatusCode, resp.Body)
+	}
+
+	var listed struct {
+		Verifications []struct {
+			SID string `json:"sid"`
+		} `json:"verifications"`
+	}
+	if err := json.Unmarshal(tc.Get("/admin/verifications").Body, &listed); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range listed.Verifications {
+		got = append(got, v.SID)
+	}
+	if strings.Join(got, ",") != strings.Join(created, ",") {
+		t.Fatalf("restored order %v, created order %v", got, created)
+	}
+
+	code, check := twilioPostForm(t, tc, verifySvcPath("/VerificationCheck"), map[string]string{"To": "+15005550006", "Code": "000000"})
+	if code != 200 {
+		t.Fatalf("verification check: %d %v", code, check)
+	}
+	if check["sid"] != created[len(created)-1] {
+		t.Fatalf("check used %v, newest verification is %v", check["sid"], created[len(created)-1])
 	}
 }
