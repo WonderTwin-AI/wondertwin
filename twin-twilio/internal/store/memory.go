@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"sort"
+	"time"
 
 	"github.com/wondertwin-ai/wondertwin/twinkit/sim"
 	pkgstate "github.com/wondertwin-ai/wondertwin/twinkit/state"
@@ -109,15 +111,36 @@ func (s *MemoryStore) LoadState(data []byte) error {
 		return err
 	}
 	if snap.Messages != nil {
-		s.Messages.LoadSnapshot(snap.Messages)
+		loadInCreationOrder(s.Messages, snap.Messages, func(m Message) time.Time { return m.DateCreated.Time })
 	}
 	if snap.Verifications != nil {
-		s.Verifications.LoadSnapshot(snap.Verifications)
+		loadInCreationOrder(s.Verifications, snap.Verifications, func(v Verification) time.Time { return v.CreatedAt.Time })
 	}
 	if snap.VerifyServices != nil {
-		s.VerifyServices.LoadSnapshot(snap.VerifyServices)
+		loadInCreationOrder(s.VerifyServices, snap.VerifyServices, func(v VerifyService) time.Time { return v.DateCreated.Time })
 	}
 	return nil
+}
+
+// loadInCreationOrder replaces st with items ordered by creation time, SID as
+// tiebreak. SIDs are random, so their string order says nothing about age, and
+// handlers read List() as oldest first.
+func loadInCreationOrder[T any](st *pkgstate.Store[T], items map[string]T, created func(T) time.Time) {
+	ids := make([]string, 0, len(items))
+	for id := range items {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		ti, tj := created(items[ids[i]]), created(items[ids[j]])
+		if !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		return ids[i] < ids[j]
+	})
+	st.Reset()
+	for _, id := range ids {
+		st.Set(id, items[id])
+	}
 }
 
 // Reset clears all state.
