@@ -74,7 +74,7 @@ func TestFlagsRoute(t *testing.T) {
 		_, m, _ := postFlags(t, base+"/flags/?v=2", req)
 		flags := m["flags"].(map[string]any)
 		nobody := flags["nobody"].(map[string]any)
-		if nobody["enabled"] != false || nobody["reason"].(map[string]any)["code"] != "no_condition_match" {
+		if nobody["enabled"] != false || nobody["reason"].(map[string]any)["code"] != "out_of_rollout_bound" {
 			t.Errorf("nobody = %v", nobody)
 		}
 		if split := flags["split"].(map[string]any); split["enabled"] != true || split["variant"] != "only" {

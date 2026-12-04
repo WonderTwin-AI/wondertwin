@@ -8,8 +8,8 @@ import (
 )
 
 // reasonDisabled is the reason of a flag that is not active. INFERENCE: the
-// vendor's code and wording for an inactive flag were not observed; only
-// condition_match and no_condition_match were (ph-br-010).
+// vendor's code and wording for an inactive flag were not observed; only the
+// condition reasons in conditions.go were (ph-br-010, ph-br-023).
 const reasonDisabled = "disabled"
 
 // flagResult is the outcome of evaluating one flag for one user. It holds
@@ -135,7 +135,7 @@ func (r flagResult) value() any {
 }
 
 // reasonMap is the reason as the vendor answers it: condition_index is null
-// when no condition set matched.
+// when the reason names no condition set (a flag with no sets, or disabled).
 func (r flagResult) reasonMap() map[string]any {
 	var idx any
 	if r.Reason.ConditionIndex != nil {
