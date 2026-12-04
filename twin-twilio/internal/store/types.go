@@ -54,18 +54,50 @@ const (
 	VerificationStatusExpired  = "expired"
 )
 
-// VerifyService represents a Twilio Verify Service.
+// VerifyService represents a Twilio Verify Service with the field set observed
+// on 2026-11-16 (env-009): the spec's fields plus mailer_sid, without passkeys.
+// URL is the path; responses prefix the origin the caller reached.
 type VerifyService struct {
-	SID                      string  `json:"sid"`
-	AccountSID               string  `json:"account_sid"`
-	FriendlyName             string  `json:"friendly_name"`
-	CodeLength               int     `json:"code_length"`
-	LookupEnabled            bool    `json:"lookup_enabled"`
-	SkipSMSToLandlines       bool    `json:"skip_sms_to_landlines"`
-	DTMFInputRequired        bool    `json:"dtmf_input_required"`
-	TtsName                  string  `json:"tts_name,omitempty"`
-	DoNotShareWarningEnabled bool    `json:"do_not_share_warning_enabled"`
-	DateCreated              ISOTime `json:"date_created"`
-	DateUpdated              ISOTime `json:"date_updated"`
-	URL                      string  `json:"url"`
+	SID                            string         `json:"sid"`
+	AccountSID                     string         `json:"account_sid"`
+	FriendlyName                   string         `json:"friendly_name"`
+	CodeLength                     int            `json:"code_length"`
+	LookupEnabled                  bool           `json:"lookup_enabled"`
+	Psd2Enabled                    bool           `json:"psd2_enabled"`
+	SkipSMSToLandlines             bool           `json:"skip_sms_to_landlines"`
+	DTMFInputRequired              bool           `json:"dtmf_input_required"`
+	TtsName                        *string        `json:"tts_name"`
+	DoNotShareWarningEnabled       bool           `json:"do_not_share_warning_enabled"`
+	CustomCodeEnabled              bool           `json:"custom_code_enabled"`
+	DefaultTemplateSID             *string        `json:"default_template_sid"`
+	MailerSID                      *string        `json:"mailer_sid"`
+	Push                           VerifyPush     `json:"push"`
+	Totp                           VerifyTotp     `json:"totp"`
+	Whatsapp                       VerifyWhatsapp `json:"whatsapp"`
+	VerifyEventSubscriptionEnabled bool           `json:"verify_event_subscription_enabled"`
+	DateCreated                    ISOTime        `json:"date_created"`
+	DateUpdated                    ISOTime        `json:"date_updated"`
+	URL                            string         `json:"url"`
+}
+
+// VerifyPush is a service's push factor configuration.
+type VerifyPush struct {
+	APNCredentialSID *string `json:"apn_credential_sid"`
+	FCMCredentialSID *string `json:"fcm_credential_sid"`
+	IncludeDate      bool    `json:"include_date"`
+}
+
+// VerifyTotp is a service's TOTP factor configuration. Issuer defaults to the
+// friendly name at creation and does not follow a rename (env-009).
+type VerifyTotp struct {
+	CodeLength int    `json:"code_length"`
+	Issuer     string `json:"issuer"`
+	Skew       int    `json:"skew"`
+	TimeStep   int    `json:"time_step"`
+}
+
+// VerifyWhatsapp is a service's WhatsApp sender configuration.
+type VerifyWhatsapp struct {
+	From          *string `json:"from"`
+	MsgServiceSID *string `json:"msg_service_sid"`
 }

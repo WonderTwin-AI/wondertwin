@@ -80,6 +80,36 @@ await check("verify: a missing service raises 404 code 20404", async () => {
   });
 });
 
+await check("verify: a service goes through create, fetch, update, list and delete", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "lifecycle" });
+  const other = await client.verify.v2.services.create({ friendlyName: "second" });
+  assert.equal((await client.verify.v2.services(svc.sid).fetch()).friendlyName, "lifecycle");
+  const updated = await client.verify.v2.services(svc.sid).update({ friendlyName: "renamed", codeLength: 4 });
+  assert.ok(updated.friendlyName === "renamed" && updated.codeLength === 4, `${updated.friendlyName} ${updated.codeLength}`);
+  const listed = (await client.verify.v2.services.list({ pageSize: 1 })).map((s) => s.sid).sort(); // follows the meta next_page_url
+  assert.deepEqual(listed, [svc.sid, other.sid].sort());
+  assert.equal(await client.verify.v2.services(svc.sid).remove(), true);
+  await assert.rejects(client.verify.v2.services(svc.sid).fetch(), (e) => {
+    assert.equal(e.status, 404);
+    assert.equal(e.code, 20404);
+    return true;
+  });
+});
+
+await check("verify: service validation answers 400 with Twilio's codes", async () => {
+  const auth = "Basic " + Buffer.from("SK" + "1".repeat(32) + ":s").toString("base64");
+  const resp = await fetch(base + "/v2/Services", { method: "POST", headers: { Authorization: auth } });
+  const body = await resp.json();
+  assert.ok(resp.status === 400 && body.code === 20001, `${resp.status} ${JSON.stringify(body)}`);
+  assert.equal(body.message, "Missing required parameter FriendlyName in the post body");
+  const svc = await client.verify.v2.services.create({ friendlyName: "range" });
+  await assert.rejects(client.verify.v2.services(svc.sid).update({ codeLength: 99 }), (e) => {
+    assert.equal(e.status, 400);
+    assert.equal(e.code, 60200);
+    return true;
+  });
+});
+
 await check("an unrouted path answers a JSON 404 with no credential", async () => {
   const resp = await fetch(base + "/2010-04-01/Nothing.json");
   const body = await resp.json();
