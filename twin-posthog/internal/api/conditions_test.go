@@ -24,8 +24,9 @@ func filtersFrom(t *testing.T, raw string) store.FeatureFlagFilters {
 // the operators the pinned posthog-go v1.12.5 source implements and the
 // per-flag reason the vendor answers (ph-br-010, observed 2026-11-16:
 // condition_match "Matched condition set N", no_condition_match "No matching
-// condition set"). Case handling, numeric strings, is_not_set on an absent
-// key and the reason's condition_index on a miss are INFERENCE.
+// condition set"). Case handling of exact and is_not on an absent property
+// were observed on 2026-12-02 (ph-br-024); numeric strings, is_not_set on an
+// absent key and the reason's condition_index on a miss are INFERENCE.
 func TestConditions(t *testing.T) {
 	t.Run("operators", func(t *testing.T) {
 		person := map[string]any{
@@ -44,12 +45,16 @@ func TestConditions(t *testing.T) {
 		}{
 			{"exact equal", prop("plan", "exact", "pro"), true},
 			{"exact differs", prop("plan", "exact", "free"), false},
-			{"exact is case sensitive", prop("plan", "exact", "Pro"), false},
+			{"exact ignores case (ph-br-024)", prop("plan", "exact", "Pro"), true},
+			{"exact ignores case in the user's value", prop("email", "exact", "ada@example.com"), true},
+			{"exact list ignores case (ph-br-024)", prop("plan", "exact", []any{"free", "PRO"}), true},
+			{"exact still needs the same text", prop("plan", "exact", "pr"), false},
 			{"exact list matches any member", prop("plan", "exact", []any{"free", "pro"}), true},
 			{"exact list with no member", prop("plan", "exact", []any{"free", "team"}), false},
 			{"exact is the default operator", map[string]any{"key": "plan", "value": "pro"}, true},
 			{"is_not differs", prop("plan", "is_not", "free"), true},
 			{"is_not equal", prop("plan", "is_not", "pro"), false},
+			{"is_not mirrors exact on case (inference)", prop("plan", "is_not", "PRO"), false},
 			{"is_not list holding the value", prop("plan", "is_not", []any{"pro"}), false},
 			{"is_set on a present key", prop("plan", "is_set", nil), true},
 			{"is_set on an absent key", prop("missing", "is_set", nil), false},
@@ -75,7 +80,9 @@ func TestConditions(t *testing.T) {
 			{"numeric string wanted compares as a number", prop("age", "gt", "18"), true},
 			{"non-numeric string does not order", prop("plan", "gt", float64(1)), false},
 			{"absent key never matches exact", prop("missing", "exact", "x"), false},
-			{"absent key never matches is_not", prop("missing", "is_not", "x"), false},
+			{"absent key matches is_not (ph-br-024)", prop("missing", "is_not", "x"), true},
+			{"absent key never matches not_icontains (inference)", prop("missing", "not_icontains", "x"), false},
+			{"absent key never matches not_regex (inference)", prop("missing", "not_regex", "x"), false},
 			{"unknown operator never matches", prop("plan", "semver_gt", "1.0.0"), false},
 			{"exact object against object never matches", prop("obj", "exact", map[string]any{"a": float64(1)}), false},
 			{"exact nested list against list never matches", prop("tags", "exact", []any{[]any{"x"}}), false},
