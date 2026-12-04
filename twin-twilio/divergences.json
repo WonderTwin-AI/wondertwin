@@ -1,0 +1,119 @@
+{
+  "app_emulator": "twin-twilio",
+  "references": {
+    "docs": "twilio.com/docs as served 2026-10-21 and 2026-11-16; twilio-oai 2.10.0 (OpenAPI); probes of 2026-11-16 (sandbox)",
+    "sdks": [
+      "twilio-python 9.12.0",
+      "twilio-node 6.2.0",
+      "twilio-go v1.32.0"
+    ]
+  },
+  "status": "Declared under the operator's decisions OD-3 and OD-6 and the research divergence records, cited per entry.",
+  "divergences": [
+    {
+      "route": "POST, GET, DELETE /2010-04-01/Accounts/{AccountSid}/Messages.json and /Messages/{Sid}.json, Media, Feedback; /v1/Services (Messaging Services)",
+      "twilio": "Not observed. Twilio refused every Messages create on the comparison account with 401 code 20003 'Primary compliance profile is not approved', so no message body, status sequence or id was read. Messaging Services were not probed",
+      "app_emulator": "Messages and Messaging Services behave as before this release, apart from Twilio's error shape, the list envelope and the SID and date formats. They follow the documentation and the OpenAPI description (twilio-oai 2.10.0): a message is queued, then sent, delivered or failed on the emulator clock; delete answers 204; only create and list are served for Messaging Services",
+      "reason": "A comparison needs an approved Trust Hub compliance profile on the Twilio account, which the build did not have; bringing these routes to the standard is tracked as twilio-bp3",
+      "decision": "OD-3, research/twins/twilio/RESEARCH-STATUS.md; quirks env-003, env-005, life-001"
+    },
+    {
+      "route": "any route, account state",
+      "twilio": "Changes the answer before parameters are checked: trial accounts get 401 code 20003 'This feature is not available on a Trial account' on some routes, a Full account without an approved Trust Hub compliance profile cannot create messages, and Verify to an unverified recipient on a trial account answers 403 code 21608",
+      "app_emulator": "Models no account state. There are no trial gates, no compliance profile requirement and no verified-recipient list, so every route answers as for a fully enabled account",
+      "reason": "The app emulator has no account to hold that state",
+      "decision": "architecture-spec.md decision 11; quirk env-005"
+    },
+    {
+      "route": "any authenticated route, credentials",
+      "twilio": "Verifies the Account SID and auth token, or an API key pair, and refuses others with 401 code 20003; a key refused for a resource answers 401 code 70004",
+      "app_emulator": "Accepts any non-empty Basic credential pair, including an API key pair. A missing credential answers 401 code 20003. There is no strict mode",
+      "reason": "A test should not need real credentials; strict credential checking is tracked as twilio-bp3",
+      "decision": "OD-6, architecture-spec.md decision 2; quirks auth-001, auth-002"
+    },
+    {
+      "route": "any route, access token and bearer authentication",
+      "twilio": "Verify v2 lists an access_token bearer scheme on some operations. What the bearer scheme accepts was not settled by the probes",
+      "app_emulator": "Serves neither. A bearer token is not read as a credential",
+      "reason": "The claims and grants the bearer scheme expects are not documented where the research read, so there is nothing to match",
+      "decision": "research/twins/twilio/RESEARCH-STATUS.md; quirks auth-006, auth-007"
+    },
+    {
+      "route": "SMS Messages create, test credentials and magic numbers",
+      "twilio": "With test credentials, From and To numbers such as +15005550001 or +15005550009 answer fixed error codes, no status callbacks are sent, and MessagingServiceSid is not supported",
+      "app_emulator": "Does not reproduce test credentials or magic numbers. Those numbers are treated as ordinary numbers",
+      "reason": "New Twilio accounts cannot create test credentials, so the behaviour could not be observed",
+      "decision": "architecture-spec.md decision 12; quirks auth-003, auth-004, del-001"
+    },
+    {
+      "route": "POST /v2/Services/{ServiceSid}/Verifications, the code",
+      "twilio": "Sends a one-time code over the channel and does not reveal it to the API caller",
+      "app_emulator": "Sends nothing. The code is seeded and reproducible for a run and is readable at GET /admin/verifications, so a test can complete a verification without a real SMS. GET /admin/otp reads Messages only",
+      "reason": "The app emulator has no phone network, and a test needs the code to complete a login flow",
+      "decision": "architecture-spec.md decisions 5 and 12; quirk del-004"
+    },
+    {
+      "route": "GET /admin/messages, GET /admin/otp, GET /admin/verifications, POST /admin/verifications/{sid}/expire",
+      "twilio": "No such routes; Twilio has no operator-control namespace",
+      "app_emulator": "Serves them for inspecting messages, codes and verifications and for forcing a verification to expire without waiting ten minutes of clock time",
+      "reason": "Deterministic tests need to read and move state that Twilio hides or makes slow",
+      "decision": "research/twins/twilio/divergence-records/admin-endpoints.json (Class D)"
+    },
+    {
+      "route": "POST /v2/Services/{ServiceSid}/Verifications, channels other than sms",
+      "twilio": "Delivers over call, email, whatsapp and sna, and offers TOTP, push and passkeys. Only the sms send was observed",
+      "app_emulator": "Accepts call, email, whatsapp and sna with a seeded code and delivers nothing. TOTP, push and passkeys are not served",
+      "reason": "The other channels need an end-user device, a browser or a carrier network, and only sms was exercised against Twilio",
+      "decision": "twilio-bp1 s11; quirk del-004"
+    },
+    {
+      "route": "POST /v2/Services/{ServiceSid}/Verifications, a service id that does not exist",
+      "twilio": "Not observed",
+      "app_emulator": "Accepts the request and starts a verification with the default six digit code length",
+      "reason": "The unknown-service answer was not probed, so the app emulator does not refuse it on a guess",
+      "decision": "twilio-bp1 s11, builder choice"
+    },
+    {
+      "route": "POST /v2/Services/{ServiceSid}/Verifications, send cap after approval",
+      "twilio": "A second send to a number within about ten minutes answers 429 code 60203. Whether an approved verification frees the number was not observed",
+      "app_emulator": "An approved verification frees the number, so a new verification can start at once; pending, canceled and max_attempts_reached ones keep the cap",
+      "reason": "An approved verification no longer exists on Twilio, so nothing remains to hold the cap",
+      "decision": "twilio-bp1 s12, builder choice; quirk thr-002"
+    },
+    {
+      "route": "POST /v2/Services/{ServiceSid}/Verifications/{Sid}, Status approved",
+      "twilio": "The OpenAPI description lists approved as a value for Status. Twilio's answer was not observed",
+      "app_emulator": "Moves the verification to approved, answers 200 with valid true, and removes it as a correct check does",
+      "reason": "Taken from the OpenAPI description only",
+      "decision": "twilio-bp1 s12, builder choice; quirk life-002"
+    },
+    {
+      "route": "Messages status callbacks and inbound message webhooks",
+      "twilio": "Sends signed form-encoded requests (X-Twilio-Signature) to the StatusCallback and the number's webhook URL and runs the TwiML a customer's server returns. Delivery was not observed",
+      "app_emulator": "Delivers no callbacks and runs no TwiML; has_webhooks is false",
+      "reason": "Signed delivery and its retry rules are unobserved, and the app emulator does not serve them until twilio-bp2",
+      "decision": "OD-4, twilio-bp2; quirks del-002, del-003, del-011"
+    },
+    {
+      "route": "POST /2010-04-01/Accounts/{AccountSid}/Messages.json with ScheduleType and SendAt, or MessagingServiceSid",
+      "twilio": "Schedules a message, can cancel it, and takes a sender from the service's pool",
+      "app_emulator": "Does not model scheduled messages, cancel, or sending through a Messaging Service. Messaging Service fetch, update, delete and the sender pool are not served",
+      "reason": "These are new operations, tracked as twilio-bp3 and twilio-bp2",
+      "decision": "twilio-bp1 deferred list"
+    },
+    {
+      "route": "any route, platform concurrency",
+      "twilio": "Answers 429 code 20429 when platform concurrency is exceeded",
+      "app_emulator": "Sends the Twilio-Concurrent-Requests header and never answers 429 code 20429",
+      "reason": "A test should not fail on throttling it did not ask for; Twilio's limit was not probed",
+      "decision": "architecture-spec.md decision 10; quirk thr-001"
+    },
+    {
+      "route": "Verify v2 routes, comparison reference",
+      "twilio": "Verify v2 is a separate product API in Twilio's OpenAPI repository",
+      "app_emulator": "Serves it from the same binary as the 2010 API; the conformance gate compares routes against one primary reference only, so the Verify routes report as emulator-only",
+      "reason": "A limit of the comparison gate, not a behaviour difference",
+      "decision": "research/twins/twilio/divergence-records/verify-v2-primary-ref-scope.json (Class C)"
+    }
+  ]
+}

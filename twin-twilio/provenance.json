@@ -3,18 +3,36 @@
   "sdk_target": {
     "package": "github.com/twilio/twilio-go",
     "language": "go",
-    "version": "v1"
+    "version": "v1.32.0"
   },
-  "build": 1,
-  "generated_at": "2026-02-12T15:26:50-08:00",
+  "build": 2,
+  "generated_at": "2026-12-03T00:00:00Z",
   "sources": {
     "openapi": {
       "origin": "vendor_published",
-      "url": "https://github.com/twilio/twilio-oai/tree/main/spec/json"
+      "url": "https://github.com/twilio/twilio-oai/tree/main/spec/json",
+      "api_version": "2.10.0"
     },
     "sdk_analysis": {
       "method": "manual",
-      "repo": "https://github.com/twilio/twilio-go"
+      "repo": "https://github.com/twilio/twilio-go",
+      "repo_ref": "v1.32.0",
+      "sha256": "b31b73ecbeec72d6f78e01c58ddfd6c92bae1ada9ca29b75578397a158f1f348"
     }
+  },
+  "research_archive": "wondertwin-docs/research/twins/twilio",
+  "references": {
+    "manifest_path": "wondertwin-docs/research/twins/twilio/references/manifest.json",
+    "manifest_sha256": "057d5e795d553c813aa86a00fdc07f09c6c2d87ca22daf6164df3f7be24e08b1",
+    "primary": "sdk-go-v1.32.0",
+    "supporting": [
+      "sdk-python-9.12.0",
+      "sdk-node-6.2.0",
+      "openapi-verify-v2-2.10.0-d977514",
+      "openapi-api-v2010-2.10.0-d977514",
+      "openapi-messaging-v1-2.10.0-d977514",
+      "docs-pages-2026-10-21",
+      "discovery-probes-2026-11-16"
+    ]
   }
 }
