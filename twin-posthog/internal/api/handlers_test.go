@@ -349,8 +349,8 @@ func TestDecideWithFlags(t *testing.T) {
 	if flags["new-checkout"] != true {
 		t.Errorf("expected new-checkout=true, got %v", flags["new-checkout"])
 	}
-	if flags["dark-mode"] != false {
-		t.Errorf("expected dark-mode=false, got %v", flags["dark-mode"])
+	if _, listed := flags["dark-mode"]; listed {
+		t.Errorf("an inactive flag is not listed (ph-br-023), got %v", flags["dark-mode"])
 	}
 	if flags["variant-test"] != "control" {
 		t.Errorf("expected variant-test=control, got %v", flags["variant-test"])

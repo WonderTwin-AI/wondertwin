@@ -15,6 +15,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -291,6 +292,28 @@ func main() {
 			}
 		}
 		return nil
+	})
+
+	// An inactive flag is left out of the /flags answer (ph-br-023), so the
+	// SDK finds no flag (ErrFlagNotFound) and reads it as off.
+	check("remote evaluation of an inactive flag", func(c posthog.Client) error {
+		body := `{"key":"smoke-inactive","active":false,"filters":{"groups":[{"properties":[],"rollout_percentage":100}]}}`
+		resp, err := http.Post(base+"/api/projects/1/feature_flags/", "application/json", strings.NewReader(body))
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			return fmt.Errorf("seed smoke-inactive: status %d", resp.StatusCode)
+		}
+		got, err := c.GetFeatureFlagResult(posthog.FeatureFlagPayload{Key: "smoke-inactive", DistinctId: "u8"})
+		if errors.Is(err, posthog.ErrFlagNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("inactive flag answered (enabled %v), want it left out", got.Enabled)
 	})
 
 	// The emulator's own seed call: one POST /admin/seed sets up flags and

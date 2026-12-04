@@ -55,8 +55,7 @@ func idWithVariantHash(t *testing.T, key string, lo, hi float64) string {
 // (D1, result half). The v2 entry {key, enabled, variant, reason, metadata},
 // the v4 entry {key, value, reason, metadata with config_version and
 // variant_key} and the reasons condition_match and no_condition_match were
-// observed on 2026-11-16 (ph-br-005, ph-br-010). The disabled reason, the
-// config_version value, has_experiment, and the legacy map's coverage are
+// observed on 2026-11-16 (ph-br-005, ph-br-010). The config_version value, has_experiment, and the legacy map's coverage are
 // INFERENCE.
 func TestEvaluationResults(t *testing.T) {
 	all := `{"groups":[{"properties":[],"rollout_percentage":100}]}`
@@ -67,7 +66,7 @@ func TestEvaluationResults(t *testing.T) {
 		want := map[string]any{
 			"key": "beta", "enabled": true, "variant": nil,
 			"reason":   map[string]any{"code": "condition_match", "condition_index": float64(0), "description": "Matched condition set 1"},
-			"metadata": map[string]any{"id": float64(7), "version": float64(3), "description": "beta name", "payload": nil, "has_experiment": false},
+			"metadata": map[string]any{"id": float64(7), "version": float64(3), "description": nil, "payload": nil, "has_experiment": false},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("v2 entry\n got %v\nwant %v", got, want)
@@ -157,12 +156,33 @@ func TestEvaluationResults(t *testing.T) {
 		}
 	})
 
-	t.Run("an inactive flag answers disabled", func(t *testing.T) {
+	t.Run("an inactive flag is left out of the answer (ph-br-023)", func(t *testing.T) {
 		f := newFlag("off", all)
 		f.Enabled = false
-		got := asJSON(t, evaluateFlag(f, "u", nil).v2())
-		if got["enabled"] != false || got["reason"].(map[string]any)["code"] != "disabled" {
-			t.Errorf("entry = %v", got)
+		on := newFlag("on", all)
+		results := evaluateFlags(map[string]store.FeatureFlag{"off": f, "on": on}, nil, "u", nil)
+		if len(results) != 1 || results[0].Key != "on" {
+			t.Fatalf("results = %+v, want only the active flag", results)
+		}
+		if _, listed := flagsV2(results)["off"]; listed {
+			t.Errorf("an inactive flag is in the v2 map")
+		}
+		if _, listed := flagsV4(results)["off"]; listed {
+			t.Errorf("an inactive flag is in the v4 map")
+		}
+		if legacy, _ := legacyFlags(results); legacy["off"] != nil {
+			t.Errorf("an inactive flag is in the legacy map: %v", legacy)
+		}
+	})
+
+	t.Run("metadata.description is null even for a named flag (ph-br-023)", func(t *testing.T) {
+		f := newFlag("named", all)
+		f.Name = "a human name"
+		r := evaluateFlag(f, "u", nil)
+		for shape, m := range map[string]map[string]any{"v2": asJSON(t, r.v2()), "v4": asJSON(t, r.v4())} {
+			if d, has := m["metadata"].(map[string]any)["description"]; !has || d != nil {
+				t.Errorf("%s description = %v, want null", shape, d)
+			}
 		}
 	})
 
@@ -195,7 +215,7 @@ func TestEvaluationResults(t *testing.T) {
 			}
 			got := asJSON(t, evaluateFlag(f, "u", nil).v2())
 			if got["enabled"] != false || got["reason"].(map[string]any)["code"] != "no_group_type" {
-				t.Errorf("%s: entry = %v, want disabled with no_group_type", stage, got)
+				t.Errorf("%s: entry = %v, want off with no_group_type", stage, got)
 			}
 		}
 		check("created", s)
@@ -241,18 +261,18 @@ func TestEvaluationResults(t *testing.T) {
 		for _, r := range results {
 			order = append(order, r.Key)
 		}
-		if !reflect.DeepEqual(order, []string{"a-off", "b-on", "c-var"}) {
-			t.Errorf("order = %v, want key order without the deleted flag", order)
+		if !reflect.DeepEqual(order, []string{"b-on", "c-var"}) {
+			t.Errorf("order = %v, want key order without the deleted and the inactive flag", order)
 		}
-		if got := len(flagsV2(results)); got != 3 {
-			t.Errorf("v2 map has %d entries, want 3", got)
+		if got := len(flagsV2(results)); got != 2 {
+			t.Errorf("v2 map has %d entries, want 2", got)
 		}
 		v4 := flagsV4(results)
 		if entry := asJSON(t, v4["c-var"].(map[string]any)); entry["value"] != "blue" {
 			t.Errorf("v4 c-var value = %v, want blue", entry["value"])
 		}
 		legacy, payloads := legacyFlags(results)
-		if !reflect.DeepEqual(legacy, map[string]any{"a-off": false, "b-on": true, "c-var": "blue"}) {
+		if !reflect.DeepEqual(legacy, map[string]any{"b-on": true, "c-var": "blue"}) {
 			t.Errorf("legacy featureFlags = %v", legacy)
 		}
 		if !reflect.DeepEqual(payloads, map[string]any{"c-var": "p"}) {
