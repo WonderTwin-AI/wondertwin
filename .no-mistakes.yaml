@@ -42,3 +42,8 @@ pr:
   template: .github/pr-templates/localstack.md
   publish_intent: false
   appendix: collapsed
+
+gates:
+  - name: unused-code
+    after: rebase
+    command: "$HOME/dev/dotfiles/git/check-unused-code.sh"
