@@ -113,6 +113,7 @@ func flagCreator() map[string]any {
 		"is_email_verified":    false,
 		"hedgehog_config":      nil,
 		"role_at_organization": "admin",
+		"type":                 "human",
 	}
 }
 
@@ -152,12 +153,7 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	if req.Active != nil {
 		active = *req.Active
 	}
-	filters := req.Filters
-	if filters == nil {
-		// INFERENCE: a flag created without filters targets everyone; a nil
-		// rollout percentage means 100%, as in the vendor's evaluation.
-		filters = map[string]any{"groups": []any{map[string]any{"properties": []any{}}}}
-	}
+	filters := createFilters(req.Filters)
 	if req.Tags == nil {
 		req.Tags = []string{}
 	}
@@ -181,18 +177,56 @@ func (h *Handler) CreateFeatureFlag(w http.ResponseWriter, r *http.Request) {
 	twincore.JSON(w, http.StatusCreated, flagRecord(flag))
 }
 
-// flagStatus is the record's status: ACTIVE, DELETED once soft-deleted
-// (observed, ph-br-009) and INACTIVE when active is false (INFERENCE: the
-// vendor's INACTIVE was not observed).
-func flagStatus(flag store.FeatureFlag) string {
-	switch {
-	case flag.Deleted:
-		return "DELETED"
-	case !flag.Enabled:
-		return "INACTIVE"
-	default:
-		return "ACTIVE"
+// createFilters is the filters a created flag holds (ph-br-020, observed
+// 2026-12-02): a create without filters holds {groups: []}, which targets
+// no one, and filters sent with a groups list gain aggregation_group_type_index
+// null on the filters and on each group that does not carry one. Filters
+// without a groups list are kept as sent (INFERENCE: not observed). PUT and
+// PATCH store sent filters through it too (INFERENCE: only create was probed).
+func createFilters(sent map[string]any) map[string]any {
+	if sent == nil {
+		return map[string]any{"groups": []any{}}
 	}
+	groups, ok := sent["groups"].([]any)
+	if !ok {
+		return sent
+	}
+	out := make(map[string]any, len(sent)+1)
+	for k, v := range sent {
+		out[k] = v
+	}
+	if _, has := out["aggregation_group_type_index"]; !has {
+		out["aggregation_group_type_index"] = nil
+	}
+	filled := make([]any, len(groups))
+	for i, g := range groups {
+		gm, ok := g.(map[string]any)
+		if !ok {
+			filled[i] = g
+			continue
+		}
+		cp := make(map[string]any, len(gm)+1)
+		for k, v := range gm {
+			cp[k] = v
+		}
+		if _, has := cp["aggregation_group_type_index"]; !has {
+			cp["aggregation_group_type_index"] = nil
+		}
+		filled[i] = cp
+	}
+	out["groups"] = filled
+	return out
+}
+
+// flagStatus is the record's status: DELETED once soft-deleted (observed,
+// ph-br-009) and ACTIVE otherwise, including when active is false (ph-br-020,
+// observed 2026-12-02 on create; INFERENCE that read, PUT and PATCH answer the
+// same).
+func flagStatus(flag store.FeatureFlag) string {
+	if flag.Deleted {
+		return "DELETED"
+	}
+	return "ACTIVE"
 }
 
 // flagRecord builds the vendor's flag record (record-type-catalog.json,
@@ -232,8 +266,8 @@ func flagRecord(flag store.FeatureFlag) map[string]any {
 		"ensure_experience_continuity": false,
 		"experiment_set":               []any{},
 		"experiment_set_metadata":      []any{},
-		"surveys":                      map[string]any{},
-		"features":                     map[string]any{},
+		"surveys":                      []any{},
+		"features":                     []any{},
 		"can_edit":                     true,
 		"tags":                         tags,
 		"evaluation_contexts":          []any{},
@@ -244,11 +278,11 @@ func flagRecord(flag store.FeatureFlag) map[string]any {
 		"is_remote_configuration":      flag.RemoteConfiguration,
 		"has_encrypted_payloads":       flag.EncryptedPayloads,
 		"status":                       flagStatus(flag),
-		"evaluation_runtime":           nil,
-		"bucketing_identifier":         nil,
+		"evaluation_runtime":           "all",
+		"bucketing_identifier":         "distinct_id",
 		"last_called_at":               nil,
 		"is_used_in_replay_settings":   false,
-		"is_eligible_for_experiment":   true,
+		"is_eligible_for_experiment":   false,
 	}
 }
 
@@ -304,7 +338,7 @@ func (h *Handler) updateFlag(w http.ResponseWriter, r *http.Request, replace boo
 			// creation default (INFERENCE, as for creation).
 			f.Name, f.Enabled, f.Archived, f.Tags = "", true, false, []string{}
 			f.RemoteConfiguration, f.EncryptedPayloads = false, false
-			f.Filters = map[string]any{"groups": []any{map[string]any{"properties": []any{}}}}
+			f.Filters = createFilters(nil)
 		}
 		if req.Key != nil {
 			f.Key = *req.Key
@@ -322,7 +356,7 @@ func (h *Handler) updateFlag(w http.ResponseWriter, r *http.Request, replace boo
 			f.Tags = *req.Tags
 		}
 		if req.Filters != nil {
-			f.Filters = req.Filters
+			f.Filters = createFilters(req.Filters)
 		}
 		if req.Deleted != nil {
 			f.Deleted = *req.Deleted

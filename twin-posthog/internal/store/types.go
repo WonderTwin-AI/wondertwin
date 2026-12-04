@@ -24,9 +24,11 @@ type StoredEvent struct {
 // omitted from JSON when empty, so a flag seeded in the legacy shape reads
 // back as before. An empty but present Filters is still written, so a flag
 // created with filters {} keeps them through a state save and load. Filters
-// is the JSON object exactly as the client sent it, so keys the emulator
-// does not model (super_groups, holdout_groups) and payloads sent as objects
-// or strings read back unchanged. Evaluation reads Filters; a flag seeded
+// is the JSON object as the client sent it, plus a null
+// aggregation_group_type_index on the filters and each group when a groups
+// list is sent, so keys the emulator does not model (super_groups,
+// holdout_groups) and payloads sent as objects or strings read back
+// unchanged. Evaluation reads Filters; a flag seeded
 // without Filters is still decided by Enabled, Variant and Payload.
 type FeatureFlag struct {
 	Key     string `json:"key"`

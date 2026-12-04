@@ -46,7 +46,7 @@ func TestFlagUpdateDelete(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status %d, want 200", resp.StatusCode)
 		}
-		if m["active"] != false || m["status"] != "INACTIVE" || m["name"] != "Checkout v2" {
+		if m["active"] != false || m["status"] != "ACTIVE" || m["name"] != "Checkout v2" {
 			t.Errorf("fields not updated: active=%v status=%v name=%v", m["active"], m["status"], m["name"])
 		}
 		if m["key"] != "checkout" || m["id"] != float64(1) {
@@ -73,6 +73,31 @@ func TestFlagUpdateDelete(t *testing.T) {
 		}
 		if g := f["groups"].([]any)[0].(map[string]any); g["rollout_percentage"] != float64(25) {
 			t.Errorf("rollout_percentage = %v, want 25", g["rollout_percentage"])
+		}
+	})
+
+	t.Run("PUT and PATCH filters with groups gain aggregation_group_type_index null (ph-br-020)", func(t *testing.T) {
+		for _, method := range []string{http.MethodPatch, http.MethodPut} {
+			base := seed(t)
+			body := `{"key":"checkout","filters":{"groups":[{"properties":[]},{"properties":[],"aggregation_group_type_index":1}]}}`
+			resp, m, _ := sendFlag(t, method, base+flagsPath+"1/", body)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s status %d, want 200", method, resp.StatusCode)
+			}
+			_, got, _ := sendFlag(t, http.MethodGet, base+flagsPath+"1/", "")
+			for name, rec := range map[string]map[string]any{"response": m, "read": got} {
+				f := rec["filters"].(map[string]any)
+				if v, has := f["aggregation_group_type_index"]; !has || v != nil {
+					t.Errorf("%s %s filters aggregation_group_type_index = %v (present %v), want null", method, name, v, has)
+				}
+				g := f["groups"].([]any)
+				if v, has := g[0].(map[string]any)["aggregation_group_type_index"]; !has || v != nil {
+					t.Errorf("%s %s group 0 aggregation_group_type_index = %v (present %v), want null", method, name, v, has)
+				}
+				if v := g[1].(map[string]any)["aggregation_group_type_index"]; v != float64(1) {
+					t.Errorf("%s %s group 1 aggregation_group_type_index = %v, want 1 as sent", method, name, v)
+				}
+			}
 		}
 	})
 

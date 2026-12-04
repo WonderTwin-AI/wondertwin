@@ -73,7 +73,7 @@ func TestFlagListGet(t *testing.T) {
 		if a["key"] != "first" || a["id"] != float64(1) || b["key"] != "second" || b["id"] != float64(2) {
 			t.Errorf("order or ids wrong: %v, %v", a["key"], b["key"])
 		}
-		if b["status"] != "INACTIVE" || b["active"] != false {
+		if b["status"] != "ACTIVE" || b["active"] != false {
 			t.Errorf("inactive flag record wrong: status=%v active=%v", b["status"], b["active"])
 		}
 		for _, f := range []string{"created_by", "created_at", "version", "filters", "tags", "experiment_set"} {
