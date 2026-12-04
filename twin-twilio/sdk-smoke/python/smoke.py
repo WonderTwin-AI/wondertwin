@@ -160,6 +160,57 @@ def _():
     raise AssertionError("an aged verification did not raise")
 
 
+def expect_error(fn, status, code):
+    try:
+        fn()
+    except TwilioRestException as e:
+        assert e.status == status and e.code == code, f"status {e.status} code {e.code}"
+        return
+    raise AssertionError(f"expected {status} code {code}, nothing raised")
+
+
+@case("verify: the sixth wrong check answers 429 code 60202 and the verification reads max_attempts_reached")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="cap")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    wrong = "000000" if code_for("+15005550006") != "000000" else "111111"
+    checks = client.verify.v2.services(svc.sid).verification_checks
+    for _ in range(5):
+        assert checks.create(to="+15005550006", code=wrong).status == "pending"
+    expect_error(lambda: checks.create(to="+15005550006", code=wrong), 429, 60202)
+    assert client.verify.v2.services(svc.sid).verifications(started.sid).fetch().status == "max_attempts_reached"
+
+
+@case("verify: a canceled verification reads canceled and a check on it answers 404")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="cancel")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    canceled = client.verify.v2.services(svc.sid).verifications(started.sid).update(status="canceled")
+    assert canceled.status == "canceled", canceled.status
+    assert client.verify.v2.services(svc.sid).verifications(started.sid).fetch().status == "canceled"
+    expect_error(lambda: client.verify.v2.services(svc.sid).verification_checks.create(to="+15005550006", code=code_for("+15005550006")), 404, 20404)
+
+
+@case("verify: an approved verification answers 404 on fetch, check and cancel")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="approved")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    code = code_for("+15005550006")
+    approved = client.verify.v2.services(svc.sid).verification_checks.create(to="+15005550006", code=code)
+    assert approved.status == "approved" and approved.valid is True, f"{approved.status!r} {approved.valid!r}"
+    expect_error(lambda: client.verify.v2.services(svc.sid).verifications(started.sid).fetch(), 404, 20404)
+    expect_error(lambda: client.verify.v2.services(svc.sid).verification_checks.create(to="+15005550006", code=code), 404, 20404)
+    expect_error(lambda: client.verify.v2.services(svc.sid).verifications(started.sid).update(status="canceled"), 404, 20404)
+
+
+@case("verify: a verification can be approved by an update")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="update-approve")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    approved = client.verify.v2.services(svc.sid).verifications(started.sid).update(status="approved")
+    assert approved.status == "approved" and approved.valid is True, f"{approved.status!r} {approved.valid!r}"
+
+
 @case("an unrouted path answers a JSON 404 with no credential")
 def _():
     resp = requests.get(BASE + "/2010-04-01/Nothing.json", timeout=10)

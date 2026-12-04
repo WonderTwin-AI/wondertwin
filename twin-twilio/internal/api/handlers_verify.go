@@ -106,66 +106,112 @@ func (h *Handler) CreateVerification(w http.ResponseWriter, r *http.Request) {
 	twincore.JSON(w, http.StatusCreated, h.verificationResponse(r, v))
 }
 
-// CheckVerification handles POST /v2/Services/{ServiceSid}/VerificationCheck
-// Checks a verification code against the stored verification.
-func (h *Handler) CheckVerification(w http.ResponseWriter, r *http.Request) {
-	serviceSID := chi.URLParam(r, "ServiceSid")
+// maxCheckAttempts is how many checks one verification answers without
+// approving; the next one answers 429 60202 (thr-002).
+const maxCheckAttempts = 5
 
+// CheckVerification handles POST /v2/Services/{ServiceSid}/VerificationCheck
+// Checks a code against the newest live verification for the number.
+func (h *Handler) CheckVerification(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		twilioError(w, http.StatusBadRequest, 60200, "Unable to parse form data: "+err.Error())
 		return
 	}
-
 	to := r.FormValue("To")
-	code := r.FormValue("Code")
 	if to == "" {
-		twilioError(w, http.StatusBadRequest, 60200, "A 'To' phone number or email is required.")
-		return
-	}
-	if code == "" {
-		twilioError(w, http.StatusBadRequest, 60200, "A 'Code' is required.")
+		missingParam(w, "To")
 		return
 	}
 
-	now := h.store.Clock.Now()
+	// The verification is resolved before Code is looked at: with none live the
+	// answer is 404 whatever the body holds (env-007).
+	v, ok := h.findLiveVerification(chi.URLParam(r, "ServiceSid"), to)
+	if !ok {
+		resourceNotFound(w, r)
+		return
+	}
+	now := store.ISO(h.store.Clock.Now())
 
-	// Find the most recent pending verification for this number + service
-	verifications := h.store.Verifications.List()
-	var found *store.Verification
-	for i := len(verifications) - 1; i >= 0; i-- {
-		v := verifications[i]
-		if v.To == to && v.ServiceSID == serviceSID && v.Status == store.VerificationStatusPending {
-			found = &v
-			break
+	if v.Attempts >= maxCheckAttempts {
+		if v.Status == store.VerificationStatusPending {
+			v.Status = store.VerificationStatusMaxAttemptsReached
+			v.UpdatedAt = now
+			h.store.Verifications.Set(v.SID, v)
 		}
+		twilioError(w, http.StatusTooManyRequests, 60202, "Max check attempts reached")
+		return
 	}
-
-	if found == nil {
-		twilioError(w, http.StatusNotFound, 60200, "Verification not found or already consumed.")
+	if v.Status == store.VerificationStatusCanceled {
+		resourceNotFound(w, r)
 		return
 	}
 
-	// Check expiry
-	if now.After(found.ExpiresAt.Time) {
-		found.Status = store.VerificationStatusExpired
-		found.UpdatedAt = store.ISO(now)
-		h.store.Verifications.Set(found.SID, *found)
-		twilioError(w, http.StatusNotFound, 60202, "Verification code has expired.")
-		return
-	}
-
-	// Check code
-	if found.Code == code {
-		found.Status = store.VerificationStatusApproved
-		found.Valid = true
+	v.UpdatedAt = now
+	if code := r.FormValue("Code"); code != "" && code == v.Code {
+		// An approved verification no longer exists: only this answer shows it (life-002).
+		v.Status, v.Valid = store.VerificationStatusApproved, true
+		h.store.Verifications.Delete(v.SID)
 	} else {
-		// Twilio returns the verification with valid=false, not an error
-		found.Valid = false
+		// A wrong or missing code answers 200 pending, valid false.
+		v.Attempts++
+		h.store.Verifications.Set(v.SID, v)
 	}
-	found.UpdatedAt = store.ISO(now)
-	h.store.Verifications.Set(found.SID, *found)
+	twincore.JSON(w, http.StatusOK, h.checkResponse(v))
+}
 
-	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, *found))
+// checkResponse is the VerificationCheck shape: a verification without lookup,
+// send_code_attempts and url (record-type-catalog.json).
+func (h *Handler) checkResponse(v store.Verification) map[string]any {
+	return map[string]any{
+		"sid":          v.SID,
+		"service_sid":  v.ServiceSID,
+		"account_sid":  h.store.AccountSID,
+		"to":           v.To,
+		"channel":      v.Channel,
+		"status":       v.Status,
+		"valid":        v.Valid,
+		"amount":       nil,
+		"payee":        nil,
+		"date_created": v.CreatedAt,
+		"date_updated": v.UpdatedAt,
+	}
+}
+
+// UpdateVerification handles POST /v2/Services/{ServiceSid}/Verifications/{Sid}
+// and moves a verification to canceled or approved. Status is validated before
+// the verification is looked up (env-007, capture u06). A canceled verification
+// still reads canceled and still counts toward the send cap; an approved one
+// is answered once and then removed, as a check approval removes it (life-002).
+func (h *Handler) UpdateVerification(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		twilioError(w, http.StatusBadRequest, 60200, "Unable to parse form data: "+err.Error())
+		return
+	}
+	status := r.FormValue("Status")
+	switch status {
+	case "":
+		missingParam(w, "Status")
+		return
+	case store.VerificationStatusCanceled, store.VerificationStatusApproved:
+	default:
+		twilioError(w, http.StatusBadRequest, 20001, "form field Status must be one of [canceled, approved]")
+		return
+	}
+
+	v, ok := h.liveVerification(chi.URLParam(r, "Sid"))
+	if !ok || v.ServiceSID != chi.URLParam(r, "ServiceSid") {
+		resourceNotFound(w, r)
+		return
+	}
+	v.Status = status
+	v.UpdatedAt = store.ISO(h.store.Clock.Now())
+	if status == store.VerificationStatusApproved {
+		v.Valid = true
+		h.store.Verifications.Delete(v.SID)
+	} else {
+		h.store.Verifications.Set(v.SID, v)
+	}
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(r, v))
 }
 
 // GetVerification handles GET /v2/Services/{ServiceSid}/Verifications/{Sid}

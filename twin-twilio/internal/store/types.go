@@ -42,6 +42,7 @@ type Verification struct {
 	Status       string        `json:"status"`
 	Code         string        `json:"-"` // hidden from API responses
 	Valid        bool          `json:"valid"`
+	Attempts     int           `json:"attempts"` // check answers that did not approve it
 	SendAttempts []SendAttempt `json:"send_code_attempts"`
 	CreatedAt    ISOTime       `json:"date_created"`
 	UpdatedAt    ISOTime       `json:"date_updated"`
@@ -62,6 +63,10 @@ const (
 	VerificationStatusApproved = "approved"
 	VerificationStatusCanceled = "canceled"
 	VerificationStatusExpired  = "expired"
+
+	// VerificationStatusMaxAttemptsReached is what a verification reads after its
+	// sixth check (thr-002).
+	VerificationStatusMaxAttemptsReached = "max_attempts_reached"
 )
 
 // VerifyService represents a Twilio Verify Service with the field set observed
