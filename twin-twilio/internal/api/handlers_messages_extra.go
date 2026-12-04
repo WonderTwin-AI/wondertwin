@@ -15,7 +15,7 @@ func (h *Handler) UpdateMessage(w http.ResponseWriter, r *http.Request) {
 	sid := chi.URLParam(r, "MessageSid")
 	msg, ok := h.store.Messages.Get(sid)
 	if !ok {
-		twilioError(w, http.StatusNotFound, 20404, fmt.Sprintf("The requested resource /2010-04-01/Accounts/AC_sim_test/Messages/%s.json was not found", sid))
+		twilioError(w, http.StatusNotFound, 20404, fmt.Sprintf("The requested resource /2010-04-01/Accounts/%s/Messages/%s.json was not found", chi.URLParam(r, "AccountSid"), sid))
 		return
 	}
 
@@ -30,7 +30,7 @@ func (h *Handler) UpdateMessage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	msg.DateUpdated = h.store.Clock.Now().Format("Mon, 02 Jan 2006 15:04:05 +0000")
+	msg.DateUpdated = store.RFC2822(h.store.Clock.Now())
 	h.store.Messages.Set(sid, msg)
 	twincore.JSON(w, http.StatusOK, msg)
 }
@@ -58,11 +58,11 @@ func (h *Handler) ListMessageMedia(w http.ResponseWriter, r *http.Request) {
 	twincore.JSON(w, http.StatusOK, map[string]any{
 		"media_list":     []any{},
 		"end":            0,
-		"first_page_uri": fmt.Sprintf("/2010-04-01/Accounts/AC_sim_test/Messages/%s/Media.json?PageSize=50&Page=0", sid),
+		"first_page_uri": fmt.Sprintf("/2010-04-01/Accounts/%s/Messages/%s/Media.json?PageSize=50&Page=0", chi.URLParam(r, "AccountSid"), sid),
 		"page":           0,
 		"page_size":      50,
 		"start":          0,
-		"uri":            fmt.Sprintf("/2010-04-01/Accounts/AC_sim_test/Messages/%s/Media.json?PageSize=50&Page=0", sid),
+		"uri":            fmt.Sprintf("/2010-04-01/Accounts/%s/Messages/%s/Media.json?PageSize=50&Page=0", chi.URLParam(r, "AccountSid"), sid),
 	})
 }
 
@@ -83,12 +83,12 @@ func (h *Handler) CreateMessageFeedback(w http.ResponseWriter, r *http.Request) 
 	}
 
 	twincore.JSON(w, http.StatusCreated, map[string]any{
-		"account_sid":  "AC_sim_test",
+		"account_sid":  msg.AccountSID,
 		"message_sid":  msg.SID,
 		"outcome":      outcome,
-		"date_created": h.store.Clock.Now().Format("Mon, 02 Jan 2006 15:04:05 +0000"),
-		"date_updated": h.store.Clock.Now().Format("Mon, 02 Jan 2006 15:04:05 +0000"),
-		"uri":          fmt.Sprintf("/2010-04-01/Accounts/AC_sim_test/Messages/%s/Feedback.json", sid),
+		"date_created": store.RFC2822(h.store.Clock.Now()),
+		"date_updated": store.RFC2822(h.store.Clock.Now()),
+		"uri":          fmt.Sprintf("/2010-04-01/Accounts/%s/Messages/%s/Feedback.json", chi.URLParam(r, "AccountSid"), sid),
 	})
 }
 
@@ -122,14 +122,14 @@ func (h *Handler) CreateMessagingService(w http.ResponseWriter, r *http.Request)
 	}
 
 	now := h.store.Clock.Now()
-	sid := fmt.Sprintf("MG%s", h.generateCode(32))
+	sid := h.store.NewSID("MG")
 
 	twincore.JSON(w, http.StatusCreated, map[string]any{
 		"sid":           sid,
-		"account_sid":   "AC_sim_test",
+		"account_sid":   h.store.AccountSID,
 		"friendly_name": friendlyName,
-		"date_created":  now.Format("Mon, 02 Jan 2006 15:04:05 +0000"),
-		"date_updated":  now.Format("Mon, 02 Jan 2006 15:04:05 +0000"),
+		"date_created":  store.ISO(now),
+		"date_updated":  store.ISO(now),
 		"url":           fmt.Sprintf("/v1/Services/%s", sid),
 	})
 }

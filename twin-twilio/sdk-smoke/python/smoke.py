@@ -14,6 +14,7 @@ emulator origin (compatibility-path.md, "Verified re-targeting").
 
 import json
 import os
+import re
 import sys
 
 import requests
@@ -97,6 +98,20 @@ def _():
     body = resp.json()
     assert resp.status_code == 404 and body["code"] == 20404 and body["status"] == 404, f"{resp.status_code} {body!r}"
     assert resp.headers["X-Twilio-Error-Code"] == "20404" and resp.headers["Twilio-Request-Id"].startswith("RQ")
+
+
+@case("SIDs are a prefix and 32 hex characters, dates are in each product's format")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="shapes")
+    started = client.verify.v2.services(svc.sid).verifications.create(to="+15005550006", channel="sms")
+    for sid, prefix in ((svc.sid, "VA"), (started.sid, "VE"), (svc.account_sid, "AC")):
+        assert re.fullmatch(prefix + "[0-9a-f]{32}", sid), f"{sid!r} is not {prefix} plus 32 hex"
+    # Verify v2 sends ISO 8601 UTC with a Z suffix, which the SDK parses to an aware datetime.
+    assert svc.date_created.tzinfo is not None and started.date_created.tzinfo is not None
+    raw = requests.get(BASE + "/v2/Services/" + svc.sid, auth=(API_KEY_SID, "s"), timeout=10).json()
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", raw["date_created"]), raw["date_created"]
+    mg = requests.post(BASE + "/v1/Services", data={"FriendlyName": "mg"}, auth=(API_KEY_SID, "s"), timeout=10).json()
+    assert re.fullmatch("MG[0-9a-f]{32}", mg["sid"]) and mg["date_created"].endswith("Z"), mg
 
 
 for r in results:

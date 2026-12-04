@@ -37,19 +37,19 @@ func (h *Handler) CreateVerifyService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := h.store.Clock.Now()
-	sid := h.store.VerifyServices.NextID()
+	sid := h.store.NewSID("VA")
 
 	svc := store.VerifyService{
 		SID:                      sid,
-		AccountSID:               "AC_sim_test",
+		AccountSID:               h.store.AccountSID,
 		FriendlyName:             friendlyName,
 		CodeLength:               6,
 		LookupEnabled:            false,
 		SkipSMSToLandlines:       false,
 		DTMFInputRequired:        true,
 		DoNotShareWarningEnabled: false,
-		DateCreated:              now.Format("Mon, 02 Jan 2006 15:04:05 +0000"),
-		DateUpdated:              now.Format("Mon, 02 Jan 2006 15:04:05 +0000"),
+		DateCreated:              store.ISO(now),
+		DateUpdated:              store.ISO(now),
 		URL:                      fmt.Sprintf("/v2/Services/%s", sid),
 	}
 
@@ -89,7 +89,7 @@ func (h *Handler) UpdateVerifyService(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	svc.DateUpdated = h.store.Clock.Now().Format("Mon, 02 Jan 2006 15:04:05 +0000")
+	svc.DateUpdated = store.ISO(h.store.Clock.Now())
 	h.store.VerifyServices.Set(sid, svc)
 	twincore.JSON(w, http.StatusOK, svc)
 }
@@ -119,11 +119,11 @@ func (h *Handler) UpdateVerification(w http.ResponseWriter, r *http.Request) {
 		if status := r.FormValue("Status"); status == "canceled" {
 			if v.Status == store.VerificationStatusPending {
 				v.Status = store.VerificationStatusCanceled
-				v.UpdatedAt = h.store.Clock.Now().Format("2006-01-02T15:04:05Z")
+				v.UpdatedAt = store.ISO(h.store.Clock.Now())
 				h.store.Verifications.Set(sid, v)
 			}
 		}
 	}
 
-	twincore.JSON(w, http.StatusOK, verificationResponse(v))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(v))
 }

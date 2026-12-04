@@ -88,5 +88,20 @@ await check("an unrouted path answers a JSON 404 with no credential", async () =
   assert.ok(resp.headers.get("twilio-request-id").startsWith("RQ"));
 });
 
+await check("SIDs are a prefix and 32 hex characters, dates are in each product's format", async () => {
+  const svc = await client.verify.v2.services.create({ friendlyName: "shapes" });
+  const started = await client.verify.v2.services(svc.sid).verifications.create({ to: "+15005550006", channel: "sms" });
+  for (const [sid, prefix] of [[svc.sid, "VA"], [started.sid, "VE"], [svc.accountSid, "AC"]]) {
+    assert.match(sid, new RegExp(`^${prefix}[0-9a-f]{32}$`));
+  }
+  // Verify v2 sends ISO 8601 UTC with a Z suffix, which the SDK parses to a Date.
+  assert.ok(svc.dateCreated instanceof Date && !Number.isNaN(svc.dateCreated.getTime()), `date ${svc.dateCreated}`);
+  const auth = "Basic " + Buffer.from("SK" + "1".repeat(32) + ":s").toString("base64");
+  const raw = await (await fetch(base + "/v2/Services/" + svc.sid, { headers: { Authorization: auth } })).json();
+  assert.match(raw.date_created, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  const mg = await client.messaging.v1.services.create({ friendlyName: "mg" });
+  assert.match(mg.sid, /^MG[0-9a-f]{32}$/);
+});
+
 for (const r of results) console.log(JSON.stringify(r));
 process.exit(results.every((r) => r.pass) ? 0 : 1);

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wondertwin-ai/wondertwin/twin-twilio/internal/store"
@@ -44,8 +43,9 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := h.store.Clock.Now()
-	sid := h.store.Messages.NextID()
+	sid := h.store.NewSID("SM")
 
+	sent := store.RFC2822(now)
 	msg := store.Message{
 		SID:         sid,
 		AccountSID:  accountSID,
@@ -58,9 +58,9 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 		NumMedia:    "0",
 		PriceUnit:   "USD",
 		ErrorCode:   nil,
-		DateCreated: now.Format(time.RFC1123Z),
-		DateUpdated: now.Format(time.RFC1123Z),
-		DateSent:    now.Format(time.RFC1123Z),
+		DateCreated: store.RFC2822(now),
+		DateUpdated: store.RFC2822(now),
+		DateSent:    &sent,
 		URI:         fmt.Sprintf("/2010-04-01/Accounts/%s/Messages/%s.json", accountSID, sid),
 	}
 
