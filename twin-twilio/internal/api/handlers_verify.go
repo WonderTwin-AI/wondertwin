@@ -31,7 +31,7 @@ func (h *Handler) CreateVerification(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := h.store.Clock.Now()
-	sid := h.store.Verifications.NextID()
+	sid := h.store.NewSID("VE")
 	code := h.generateCode(6)
 	ttl := time.Duration(h.store.OTPTTLSeconds) * time.Second
 
@@ -43,15 +43,15 @@ func (h *Handler) CreateVerification(w http.ResponseWriter, r *http.Request) {
 		Status:     store.VerificationStatusPending,
 		Code:       code,
 		Valid:      false,
-		CreatedAt:  now.Format(time.RFC3339),
-		UpdatedAt:  now.Format(time.RFC3339),
-		ExpiresAt:  now.Add(ttl).Format(time.RFC3339),
+		CreatedAt:  store.ISO(now),
+		UpdatedAt:  store.ISO(now),
+		ExpiresAt:  store.ISO(now.Add(ttl)),
 		URL:        fmt.Sprintf("/v2/Services/%s/Verifications/%s", serviceSID, sid),
 	}
 
 	h.store.Verifications.Set(sid, v)
 
-	twincore.JSON(w, http.StatusCreated, verificationResponse(v))
+	twincore.JSON(w, http.StatusCreated, h.verificationResponse(v))
 }
 
 // CheckVerification handles POST /v2/Services/{ServiceSid}/VerificationCheck
@@ -94,10 +94,9 @@ func (h *Handler) CheckVerification(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check expiry
-	expiresAt, _ := time.Parse(time.RFC3339, found.ExpiresAt)
-	if now.After(expiresAt) {
+	if now.After(found.ExpiresAt.Time) {
 		found.Status = store.VerificationStatusExpired
-		found.UpdatedAt = now.Format(time.RFC3339)
+		found.UpdatedAt = store.ISO(now)
 		h.store.Verifications.Set(found.SID, *found)
 		twilioError(w, http.StatusNotFound, 60202, "Verification code has expired.")
 		return
@@ -111,10 +110,10 @@ func (h *Handler) CheckVerification(w http.ResponseWriter, r *http.Request) {
 		// Twilio returns the verification with valid=false, not an error
 		found.Valid = false
 	}
-	found.UpdatedAt = now.Format(time.RFC3339)
+	found.UpdatedAt = store.ISO(now)
 	h.store.Verifications.Set(found.SID, *found)
 
-	twincore.JSON(w, http.StatusOK, verificationResponse(*found))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(*found))
 }
 
 // GetVerification handles GET /v2/Services/{ServiceSid}/Verifications/{Sid}
@@ -129,14 +128,13 @@ func (h *Handler) GetVerification(w http.ResponseWriter, r *http.Request) {
 
 	// Check if expired
 	now := h.store.Clock.Now()
-	expiresAt, _ := time.Parse(time.RFC3339, v.ExpiresAt)
-	if v.Status == store.VerificationStatusPending && now.After(expiresAt) {
+	if v.Status == store.VerificationStatusPending && now.After(v.ExpiresAt.Time) {
 		v.Status = store.VerificationStatusExpired
-		v.UpdatedAt = now.Format(time.RFC3339)
+		v.UpdatedAt = store.ISO(now)
 		h.store.Verifications.Set(v.SID, v)
 	}
 
-	twincore.JSON(w, http.StatusOK, verificationResponse(v))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(v))
 }
 
 // AdminListVerifications handles GET /admin/verifications
@@ -188,19 +186,19 @@ func (h *Handler) AdminExpireVerification(w http.ResponseWriter, r *http.Request
 	}
 
 	v.Status = store.VerificationStatusCanceled
-	v.UpdatedAt = h.store.Clock.Now().Format(time.RFC3339)
+	v.UpdatedAt = store.ISO(h.store.Clock.Now())
 	h.store.Verifications.Set(sid, v)
 
-	twincore.JSON(w, http.StatusOK, verificationResponse(v))
+	twincore.JSON(w, http.StatusOK, h.verificationResponse(v))
 }
 
 // verificationResponse creates a Twilio-compatible verification response.
 // The code is never included in API responses.
-func verificationResponse(v store.Verification) map[string]any {
+func (h *Handler) verificationResponse(v store.Verification) map[string]any {
 	return map[string]any{
 		"sid":          v.SID,
 		"service_sid":  v.ServiceSID,
-		"account_sid":  "AC_sim_test",
+		"account_sid":  h.store.AccountSID,
 		"to":           v.To,
 		"channel":      v.Channel,
 		"status":       v.Status,

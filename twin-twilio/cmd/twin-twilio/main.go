@@ -25,6 +25,13 @@ func main() {
 	twin := twincore.New(cfg)
 	memStore := store.New()
 	memStore.Rand = twin.Rand
+	// TWILIO_ACCOUNT_SID sets the account SID reported on created resources.
+	if sid := os.Getenv("TWILIO_ACCOUNT_SID"); sid != "" {
+		if !store.ValidAccountSID(sid) {
+			log.Fatalf("TWILIO_ACCOUNT_SID must be AC plus 32 lowercase hex characters, got %q", sid)
+		}
+		memStore.AccountSID = sid
+	}
 
 	// API handlers
 	apiHandler := api.NewHandler(memStore, twin.Middleware())

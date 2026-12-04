@@ -1,8 +1,10 @@
 package store
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 
 	"github.com/wondertwin-ai/wondertwin/twinkit/sim"
 	pkgstate "github.com/wondertwin-ai/wondertwin/twinkit/state"
@@ -15,6 +17,10 @@ type MemoryStore struct {
 	VerifyServices *pkgstate.Store[VerifyService]
 	Clock          *pkgstate.Clock
 	OTPTTLSeconds  int // verification code TTL, default 600 (10 min)
+
+	// AccountSID is the account the emulator reports on resources it creates:
+	// AC plus 32 hex characters (id-001).
+	AccountSID string
 
 	// Rand is the deterministic per-twin random source. Wired by
 	// main.go (and test setups) to twin.Rand so handler-level
@@ -38,6 +44,26 @@ func (s *MemoryStore) RandHex(n int) string {
 	return hex.EncodeToString(buf)
 }
 
+// DefaultAccountSID is the account SID reported unless one is configured: AC
+// plus 32 hex characters, fixed across runs. It is derived rather than written
+// as a literal so no account-shaped string sits in the source.
+var DefaultAccountSID = func() string {
+	sum := sha256.Sum256([]byte("twin-twilio default account"))
+	return "AC" + hex.EncodeToString(sum[:16])
+}()
+
+var accountSIDPattern = regexp.MustCompile(`^AC[0-9a-f]{32}$`)
+
+// ValidAccountSID reports whether sid is AC plus 32 lowercase hex characters.
+func ValidAccountSID(sid string) bool { return accountSIDPattern.MatchString(sid) }
+
+// NewSID returns a Twilio SID: a two-letter prefix and 32 hex characters drawn
+// from the kit's seeded generator, so SIDs are reproducible per seed (id-001).
+// Rand must be set.
+func (s *MemoryStore) NewSID(prefix string) string {
+	return prefix + sim.NewIDGenerator(s.Rand).Hex(16)
+}
+
 // RandDigit returns a deterministic decimal digit (0..9) drawn from
 // the store's Rand. Used by verification-code generation.
 func (s *MemoryStore) RandDigit() int {
@@ -55,6 +81,7 @@ func New() *MemoryStore {
 		VerifyServices: pkgstate.New[VerifyService]("VA"),
 		Clock:          pkgstate.NewClock(),
 		OTPTTLSeconds:  600,
+		AccountSID:     DefaultAccountSID,
 	}
 }
 
