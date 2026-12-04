@@ -194,6 +194,13 @@
       "decision": "audit finding (2026-12-03); quirk ph-ee-011"
     },
     {
+      "route": "Management API credentials, /api/projects/{project_id}/feature_flags/ and its sub-routes",
+      "posthog": "A call with no credential is 401 not_authenticated 'Authentication credentials were not provided.' with a WWW-Authenticate Bearer resource_metadata header; an invalid personal API key is 401 authentication_failed 'Personal API key found in request Authorization header is invalid.'; a key for another project is 403 permission_denied 'API key does not have access to the requested project: ID <id>.' (ph-br-029, observed 2026-12-02)",
+      "app_emulator": "Checks no credential on these routes: a request with no Authorization header, an invalid key or a key for another project is answered like an authorised one (200, 201 or 404 by route and state). No 401 or 403 is ever returned from them",
+      "reason": "A test needs no real PostHog personal API key or project grant to create and read flags here, and the emulator holds one project; a test that expects a 401 or 403 for a missing, invalid or other-project key gets a success instead, and a client's authentication-failure handling is not exercised",
+      "decision": "audit finding (2026-12-03); quirk ph-br-029"
+    },
+    {
       "route": "/admin/*",
       "posthog": "No such routes",
       "app_emulator": "Serves the fleet-standard operator routes plus /admin/events, /admin/persons, /admin/aliases, /admin/groups, /admin/feature-flags, and POST /admin/seed",
