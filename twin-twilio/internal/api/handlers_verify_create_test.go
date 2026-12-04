@@ -152,3 +152,31 @@ func TestVerificationExpiry(t *testing.T) {
 	// The aged verification no longer holds the number: a new send succeeds.
 	startOn(t, tc, svc, verifyPhone)
 }
+
+// An approved verification frees the number for a new send; a canceled one, by
+// update or by admin expire, still holds it (thr-002, observed in i01).
+func TestVerificationSendCapByStatus(t *testing.T) {
+	_, tc := setupTwilio(t)
+	svc, _ := startVerification(t, tc, verifyPhone)
+	code := tc.Get("/admin/verifications?to=%2B15005550006").JSONMap()["verifications"].([]any)[0].(map[string]any)["code"].(string)
+	status, m := twilioPostForm(t, tc, "/v2/Services/"+svc+"/VerificationCheck", map[string]string{"To": verifyPhone, "Code": code})
+	if status != 200 || m["status"] != "approved" {
+		t.Fatalf("check: %d %v", status, m)
+	}
+	startOn(t, tc, svc, verifyPhone)
+
+	canceled := startOn(t, tc, svc, "+15005550007")
+	status, m = twilioPostForm(t, tc, "/v2/Services/"+svc+"/Verifications/"+canceled["sid"].(string), map[string]string{"Status": "canceled"})
+	if status != 200 || m["status"] != "canceled" {
+		t.Fatalf("cancel: %d %v", status, m)
+	}
+	if status, m := twilioPostForm(t, tc, "/v2/Services/"+svc+"/Verifications", map[string]string{"To": "+15005550007", "Channel": "sms"}); status != 429 || m["code"] != float64(60203) {
+		t.Errorf("send after cancel: %d %v", status, m)
+	}
+
+	expired := startOn(t, tc, svc, "+15005550008")
+	tc.Post("/admin/verifications/"+expired["sid"].(string)+"/expire", nil).AssertStatus(200)
+	if status, m := twilioPostForm(t, tc, "/v2/Services/"+svc+"/Verifications", map[string]string{"To": "+15005550008", "Channel": "sms"}); status != 429 || m["code"] != float64(60203) {
+		t.Errorf("send after admin expire: %d %v", status, m)
+	}
+}

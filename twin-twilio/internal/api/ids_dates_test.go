@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -131,7 +132,7 @@ func TestStateRestoreKeepsSameSecondOrder(t *testing.T) {
 
 	var created []string
 	for i := 0; i < 5; i++ {
-		code, ver := twilioPostForm(t, tc, verifySvcPath("/Verifications"), map[string]string{"To": "+15005550006", "Channel": "sms"})
+		code, ver := twilioPostForm(t, tc, verifySvcPath("/Verifications"), map[string]string{"To": fmt.Sprintf("+1500555%04d", i), "Channel": "sms"})
 		if code != 201 {
 			t.Fatalf("verification create: %d %v", code, ver)
 		}
@@ -160,7 +161,7 @@ func TestStateRestoreKeepsSameSecondOrder(t *testing.T) {
 		t.Fatalf("restored order %v, created order %v", got, created)
 	}
 
-	code, check := twilioPostForm(t, tc, verifySvcPath("/VerificationCheck"), map[string]string{"To": "+15005550006", "Code": "000000"})
+	code, check := twilioPostForm(t, tc, verifySvcPath("/VerificationCheck"), map[string]string{"To": fmt.Sprintf("+1500555%04d", len(created)-1), "Code": "000000"})
 	if code != 200 {
 		t.Fatalf("verification check: %d %v", code, check)
 	}

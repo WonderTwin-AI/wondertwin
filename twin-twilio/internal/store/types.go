@@ -33,8 +33,7 @@ const (
 	MessageStatusFailed    = "failed"
 )
 
-// Verification represents a Twilio Verify verification attempt. Attempts counts
-// the check answers that did not approve it (thr-002).
+// Verification represents a Twilio Verify verification attempt.
 type Verification struct {
 	SID          string        `json:"sid"`
 	ServiceSID   string        `json:"service_sid"`
@@ -43,7 +42,6 @@ type Verification struct {
 	Status       string        `json:"status"`
 	Code         string        `json:"-"` // hidden from API responses
 	Valid        bool          `json:"valid"`
-	Attempts     int           `json:"attempts"`
 	SendAttempts []SendAttempt `json:"send_code_attempts"`
 	CreatedAt    ISOTime       `json:"date_created"`
 	UpdatedAt    ISOTime       `json:"date_updated"`
