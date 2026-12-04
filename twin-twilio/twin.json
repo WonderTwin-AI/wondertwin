@@ -1,6 +1,6 @@
 {
   "name": "twilio",
-  "description": "Simulates the Twilio Verify v2 service, verification and check routes, plus the Messages and Messaging Services create and list routes the SDKs call.",
+  "description": "Simulates the Twilio Verify v2 service, verification and check routes, plus Messages send, fetch, list, update and delete, and Messaging Services create and list.",
   "category": "messaging",
   "sdk": {
     "package": "github.com/twilio/twilio-go",
