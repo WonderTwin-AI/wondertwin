@@ -92,6 +92,39 @@ def _():
     raise AssertionError("fetch of a missing service did not raise")
 
 
+@case("verify: a service goes through create, fetch, update, list and delete")
+def _():
+    svc = client.verify.v2.services.create(friendly_name="lifecycle")
+    other = client.verify.v2.services.create(friendly_name="second")
+    assert client.verify.v2.services(svc.sid).fetch().friendly_name == "lifecycle"
+    updated = client.verify.v2.services(svc.sid).update(friendly_name="renamed", code_length=4)
+    assert updated.friendly_name == "renamed" and updated.code_length == 4, f"{updated.friendly_name!r} {updated.code_length!r}"
+    listed = {s.sid for s in client.verify.v2.services.list(page_size=1)}  # follows the meta next_page_url
+    assert listed == {svc.sid, other.sid}, f"listed {sorted(listed)}"
+    assert client.verify.v2.services(svc.sid).delete() is True
+    try:
+        client.verify.v2.services(svc.sid).fetch()
+    except TwilioRestException as e:
+        assert e.status == 404 and e.code == 20404, f"status {e.status} code {e.code}"
+        return
+    raise AssertionError("fetch of a deleted service did not raise")
+
+
+@case("verify: service validation answers 400 with Twilio's codes")
+def _():
+    resp = requests.post(BASE + "/v2/Services", data={}, auth=(API_KEY_SID, "s"), timeout=10)
+    body = resp.json()
+    assert resp.status_code == 400 and body["code"] == 20001, f"{resp.status_code} {body!r}"
+    assert body["message"] == "Missing required parameter FriendlyName in the post body", body["message"]
+    svc = client.verify.v2.services.create(friendly_name="range")
+    try:
+        client.verify.v2.services(svc.sid).update(code_length=99)
+    except TwilioRestException as e:
+        assert e.status == 400 and e.code == 60200, f"status {e.status} code {e.code}"
+        return
+    raise AssertionError("an out of range CodeLength did not raise")
+
+
 @case("an unrouted path answers a JSON 404 with no credential")
 def _():
     resp = requests.get(BASE + "/2010-04-01/Nothing.json", timeout=10)
