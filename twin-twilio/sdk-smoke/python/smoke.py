@@ -81,6 +81,24 @@ def _():
     assert checked.status == "pending" and not checked.valid, f"status {checked.status!r} valid {checked.valid!r}"
 
 
+@case("verify: a missing service raises 404 code 20404")
+def _():
+    try:
+        client.verify.v2.services("VA" + "0" * 32).fetch()
+    except TwilioRestException as e:
+        assert e.status == 404 and e.code == 20404, f"status {e.status} code {e.code}"
+        return
+    raise AssertionError("fetch of a missing service did not raise")
+
+
+@case("an unrouted path answers a JSON 404 with no credential")
+def _():
+    resp = requests.get(BASE + "/2010-04-01/Nothing.json", timeout=10)
+    body = resp.json()
+    assert resp.status_code == 404 and body["code"] == 20404 and body["status"] == 404, f"{resp.status_code} {body!r}"
+    assert resp.headers["X-Twilio-Error-Code"] == "20404" and resp.headers["Twilio-Request-Id"].startswith("RQ")
+
+
 for r in results:
     print(json.dumps(r))
 sys.exit(0 if all(r["pass"] for r in results) else 1)

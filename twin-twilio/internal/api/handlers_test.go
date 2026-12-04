@@ -85,7 +85,7 @@ func TestTwilioAuthRequired(t *testing.T) {
 
 	resp := tc.Get(msgPath("/Messages.json"))
 	resp.AssertStatus(401)
-	resp.AssertBodyContains("Authenticate")
+	resp.AssertBodyContains("Authentication Error - No credentials provided")
 }
 
 // --- Message Tests ---

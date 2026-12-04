@@ -20,11 +20,7 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 	accountSID := chi.URLParam(r, "AccountSid")
 
 	if err := r.ParseForm(); err != nil {
-		twincore.JSON(w, http.StatusBadRequest, map[string]any{
-			"code":    21601,
-			"message": "Unable to parse form data: " + err.Error(),
-			"status":  400,
-		})
+		twilioError(w, http.StatusBadRequest, 21601, "Unable to parse form data: "+err.Error())
 		return
 	}
 
@@ -33,29 +29,17 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 	body := r.FormValue("Body")
 
 	if to == "" {
-		twincore.JSON(w, http.StatusBadRequest, map[string]any{
-			"code":    21604,
-			"message": "A 'To' phone number is required.",
-			"status":  400,
-		})
+		twilioError(w, http.StatusBadRequest, 21604, "A 'To' phone number is required.")
 		return
 	}
 
 	if from == "" && r.FormValue("MessagingServiceSid") == "" {
-		twincore.JSON(w, http.StatusBadRequest, map[string]any{
-			"code":    21603,
-			"message": "A 'From' phone number is required.",
-			"status":  400,
-		})
+		twilioError(w, http.StatusBadRequest, 21603, "A 'From' phone number is required.")
 		return
 	}
 
 	if body == "" {
-		twincore.JSON(w, http.StatusBadRequest, map[string]any{
-			"code":    21602,
-			"message": "Message body is required.",
-			"status":  400,
-		})
+		twilioError(w, http.StatusBadRequest, 21602, "Message body is required.")
 		return
 	}
 
@@ -91,11 +75,7 @@ func (h *Handler) GetMessage(w http.ResponseWriter, r *http.Request) {
 
 	msg, ok := h.store.Messages.Get(sid)
 	if !ok {
-		twincore.JSON(w, http.StatusNotFound, map[string]any{
-			"code":    20404,
-			"message": fmt.Sprintf("The requested resource /Messages/%s was not found", sid),
-			"status":  404,
-		})
+		twilioError(w, http.StatusNotFound, 20404, fmt.Sprintf("The requested resource /Messages/%s was not found", sid))
 		return
 	}
 

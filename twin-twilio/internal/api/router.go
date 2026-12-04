@@ -2,7 +2,7 @@
 package api
 
 import (
-	"net/http"
+	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wondertwin-ai/wondertwin/twin-twilio/internal/store"
@@ -13,6 +13,9 @@ import (
 type Handler struct {
 	store *store.MemoryStore
 	mw    *twincore.Middleware
+
+	inFlight   atomic.Int64  // requests being served, for Twilio-Concurrent-Requests
+	requestSeq atomic.Uint64 // counter behind Twilio-Request-Id
 }
 
 // NewHandler creates a new API handler.
@@ -22,10 +25,16 @@ func NewHandler(s *store.MemoryStore, mw *twincore.Middleware) *Handler {
 
 // Routes mounts the Twilio API routes and admin extras.
 func (h *Handler) Routes(r chi.Router) {
+	// Every answer carries the Twilio headers. Routing is resolved before
+	// authentication, so the API routes below authenticate per route and
+	// an unrouted path answers 404 with no credential (env-004).
+	r.Use(h.envelope)
+	r.NotFound(h.notFound)
+	r.MethodNotAllowed(h.methodNotAllowed)
+
 	// Twilio REST API routes (Basic Auth required)
 	r.Route("/2010-04-01/Accounts/{AccountSid}", func(r chi.Router) {
-		r.Use(h.basicAuthMiddleware)
-		r.Use(h.mw.FaultInjection)
+		r = r.With(h.basicAuthMiddleware, h.mw.FaultInjection)
 
 		// Messages
 		r.Post("/Messages.json", h.CreateMessage)
@@ -39,8 +48,7 @@ func (h *Handler) Routes(r chi.Router) {
 
 	// Twilio Messaging Services API (Basic Auth required)
 	r.Route("/v1/Services", func(r chi.Router) {
-		r.Use(h.basicAuthMiddleware)
-		r.Use(h.mw.FaultInjection)
+		r = r.With(h.basicAuthMiddleware, h.mw.FaultInjection)
 
 		r.Get("/", h.ListMessagingServices)
 		r.Post("/", h.CreateMessagingService)
@@ -48,8 +56,7 @@ func (h *Handler) Routes(r chi.Router) {
 
 	// Twilio Verify Services API (Basic Auth required)
 	r.Route("/v2/Services", func(r chi.Router) {
-		r.Use(h.basicAuthMiddleware)
-		r.Use(h.mw.FaultInjection)
+		r = r.With(h.basicAuthMiddleware, h.mw.FaultInjection)
 
 		r.Get("/", h.ListVerifyServices)
 		r.Post("/", h.CreateVerifyService)
@@ -68,23 +75,4 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/admin/otp", h.AdminGetOTP)
 	r.Get("/admin/verifications", h.AdminListVerifications)
 	r.Post("/admin/verifications/{sid}/expire", h.AdminExpireVerification)
-}
-
-// basicAuthMiddleware validates Twilio-style HTTP Basic Auth (AccountSID:AuthToken).
-// In sim mode, we accept any non-empty credentials.
-func (h *Handler) basicAuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, pass, ok := r.BasicAuth()
-		if !ok || user == "" || pass == "" {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Twilio API"`)
-			twincore.JSON(w, http.StatusUnauthorized, map[string]any{
-				"code":      20003,
-				"message":   "Authenticate",
-				"more_info": "https://www.twilio.com/docs/errors/20003",
-				"status":    401,
-			})
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
