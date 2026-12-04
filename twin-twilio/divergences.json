@@ -12,8 +12,8 @@
   "divergences": [
     {
       "route": "POST, GET, DELETE /2010-04-01/Accounts/{AccountSid}/Messages.json and /Messages/{Sid}.json, Media, Feedback; /v1/Services (Messaging Services)",
-      "twilio": "Not observed. Twilio refused every Messages create on the comparison account with 401 code 20003 'Primary compliance profile is not approved', so no message body, status sequence or id was read. Messaging Services were not probed",
-      "app_emulator": "Messages and Messaging Services behave as before this release, apart from Twilio's error shape, the list envelope and the SID and date formats. They follow the documentation and the OpenAPI description (twilio-oai 2.10.0): a message is queued, then sent, delivered or failed on the emulator clock; delete answers 204; only create and list are served for Messaging Services",
+      "twilio": "Not observed for Messages: Twilio refused every Messages create on the comparison account with 401 code 20003 'Primary compliance profile is not approved', so no message body, status sequence or id was read. Messaging Services were not probed. For a message SID that does not exist, Twilio answered the media list with 200 and an empty list, and Feedback with 400 code 0",
+      "app_emulator": "Messages and Messaging Services keep their pre-plan behaviour apart from Twilio's error shape and the SID and date formats. A created message is delivered at once; there is no queued or sent step. The Messages list keeps its pre-plan envelope: uri and first_page_uri omit the account segment, PageSize is not honoured (page_size is always 50), and end is -1 on an empty list. The Messaging Services list is an empty stub, and a created Messaging Service is answered with 201 but not stored, so it never appears in the list. Media list and Feedback for a message that does not exist answer 404. Only create and list are served for Messaging Services. None of this was driven through an SDK",
       "reason": "A comparison needs an approved Trust Hub compliance profile on the Twilio account, which the build did not have; bringing these routes to the standard is tracked as twilio-bp3",
       "decision": "OD-3, research/twins/twilio/RESEARCH-STATUS.md; quirks env-003, env-005, life-001"
     },
@@ -48,14 +48,14 @@
     {
       "route": "POST /v2/Services/{ServiceSid}/Verifications, the code",
       "twilio": "Sends a one-time code over the channel and does not reveal it to the API caller",
-      "app_emulator": "Sends nothing. The code is seeded and reproducible for a run and is readable at GET /admin/verifications, so a test can complete a verification without a real SMS. GET /admin/otp reads Messages only",
+      "app_emulator": "Sends nothing. The code is seeded and reproducible for a run and is readable at GET /admin/verifications, so a test can complete a verification without a real SMS. GET /admin/otp reads Messages only. A state snapshot (GET /admin/state) does not carry the code, so a verification restored through POST /admin/state has an empty code and a check cannot approve it; create the verification through the API and read the code at /admin/verifications",
       "reason": "The app emulator has no phone network, and a test needs the code to complete a login flow",
       "decision": "architecture-spec.md decisions 5 and 12; quirk del-004"
     },
     {
       "route": "GET /admin/messages, GET /admin/otp, GET /admin/verifications, POST /admin/verifications/{sid}/expire",
       "twilio": "No such routes; Twilio has no operator-control namespace",
-      "app_emulator": "Serves them for inspecting messages, codes and verifications and for forcing a verification to expire without waiting ten minutes of clock time",
+      "app_emulator": "Serves them for inspecting messages, codes and verifications. POST /admin/verifications/{sid}/expire sets a pending verification to canceled and keeps it, so it reads canceled rather than answering 404 as an aged out verification does; advancing the clock past the time to live gives the 404",
       "reason": "Deterministic tests need to read and move state that Twilio hides or makes slow",
       "decision": "research/twins/twilio/divergence-records/admin-endpoints.json (Class D)"
     },
@@ -72,6 +72,13 @@
       "app_emulator": "Accepts the request and starts a verification with the default six digit code length",
       "reason": "The unknown-service answer was not probed, so the app emulator does not refuse it on a guess",
       "decision": "twilio-bp1 s11, builder choice"
+    },
+    {
+      "route": "POST /v2/Services/{ServiceSid}/VerificationCheck, VerificationSid",
+      "twilio": "Documents VerificationSid as an alternative to To, and the SDKs expose it",
+      "app_emulator": "Requires To. A check with only VerificationSid and Code answers 400 code 20001 'Missing required parameter To'",
+      "reason": "The VerificationSid form was not built",
+      "decision": "twilio-bp1 s12, builder choice"
     },
     {
       "route": "POST /v2/Services/{ServiceSid}/Verifications, send cap after approval",
@@ -114,6 +121,13 @@
       "app_emulator": "Serves it from the same binary as the 2010 API; the conformance gate compares routes against one primary reference only, so the Verify routes report as emulator-only",
       "reason": "A limit of the comparison gate, not a behaviour difference",
       "decision": "research/twins/twilio/divergence-records/verify-v2-primary-ref-scope.json (Class C)"
+    },
+    {
+      "route": "GET /v2/Phone/Numbers/{PhoneNumber} (Lookup v2 fetch)",
+      "twilio": "Serves phone number lookups",
+      "app_emulator": "Not served. The route answers 404 code 20404",
+      "reason": "Lookup is a new operation, tracked as twilio-bp2",
+      "decision": "architecture-spec.md decision 7; twilio-bp2"
     }
   ]
 }
