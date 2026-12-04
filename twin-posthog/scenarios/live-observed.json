@@ -1,0 +1,68 @@
+{
+  "name": "PostHog app emulator answers the way PostHog was observed to on 2026-12-02",
+  "description": "Replays the answers the live checks of 2026-12-02 recorded for capture v1 without options or properties, flag create defaults and refusals, inactive flags, reasons on a miss, case-insensitive exact and flag dependencies. The CORS preflight (ph-br-019) is not a step because scenarios send no OPTIONS request; twin-posthog's TestCORS and the posthog-js smoke cover it. Not a snapshot suite.",
+  "setup": {"reset": ["posthog"]},
+  "steps": [
+    {
+      "name": "Capture v1 event without options or properties (ph-br-015)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/i/v1/analytics/events", "headers": {"Authorization": "Bearer phc_scenario", "PostHog-Sdk-Info": "scenario/1", "PostHog-Attempt": "1", "PostHog-Request-Id": "0190a7c5-aaaa-7bbb-8ccc-0123456789ab", "PostHog-Request-Timestamp": "2026-12-02T10:00:00Z"}, "body": {"created_at": "2026-12-02T10:00:00Z", "batch": [{"event": "pv", "uuid": "0190a7c5-aaaa-7bbb-8ccc-0123456789ab", "distinct_id": "user-1", "timestamp": "2026-12-02T10:00:00Z"}]}},
+      "assert": {"status": 200, "body": {"$.results.0190a7c5-aaaa-7bbb-8ccc-0123456789ab.result": "ok"}}
+    },
+    {
+      "name": "Minimal flag create holds PostHog's defaults (ph-br-020)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "minimal"}},
+      "assert": {"status": 201, "body": {"$.status": "ACTIVE", "$.bucketing_identifier": "distinct_id", "$.evaluation_runtime": "all", "$.is_eligible_for_experiment": false, "$.filters.groups": {"exists": true}, "$.filters.groups[0]": {"exists": false}}}
+    },
+    {
+      "name": "Create refuses a key with other characters (ph-br-020)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "bad key"}},
+      "assert": {"status": 400, "body": {"$.code": "invalid_key", "$.attr": "key"}}
+    },
+    {
+      "name": "Create refuses non-list groups (ph-br-020)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "g", "filters": {"groups": "x"}}},
+      "assert": {"status": 400, "body": {"$.code": "invalid_input", "$.detail": "groups must be a list, got str", "$.attr": "filters"}}
+    },
+    {
+      "name": "Create refuses a missing cohort (ph-br-020, plan decision 1)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "c", "filters": {"groups": [{"properties": [{"key": "id", "type": "cohort", "value": 999999999}], "rollout_percentage": 100}]}}},
+      "assert": {"status": 400, "body": {"$.code": "cohort_does_not_exist", "$.detail": "Cohort with id 999999999 does not exist"}}
+    },
+    {
+      "name": "Create refuses a flag dependency on a flag that does not exist (ph-br-020)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "d", "filters": {"groups": [{"properties": [{"key": "999999999", "type": "flag", "operator": "flag_evaluates_to", "value": true}], "rollout_percentage": 100}]}}},
+      "assert": {"status": 400, "body": {"$.code": "invalid_input", "$.detail": "Flag dependency references non-existent flag with ID 999999999"}}
+    },
+    {
+      "name": "Create a flag that matches exact case-insensitively (ph-br-024)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "ci-exact", "filters": {"groups": [{"properties": [{"key": "plan", "type": "person", "operator": "exact", "value": "Pro"}], "rollout_percentage": 100}]}}},
+      "capture": {"base_id": "$.id"},
+      "assert": {"status": 201}
+    },
+    {
+      "name": "Create a flag that is not active (ph-br-023)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "ci-off", "active": false, "filters": {"groups": [{"properties": [], "rollout_percentage": 100}]}}},
+      "assert": {"status": 201}
+    },
+    {
+      "name": "Create a flag with a miss on the second set (ph-br-023)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "ci-miss", "filters": {"groups": [{"properties": [{"key": "plan", "type": "person", "operator": "exact", "value": "x"}], "rollout_percentage": 100}, {"properties": [{"key": "plan", "type": "person", "operator": "exact", "value": "y"}], "rollout_percentage": 100}]}}},
+      "assert": {"status": 201}
+    },
+    {
+      "name": "Create a flag out of its rollout (ph-br-023)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "ci-zero", "filters": {"groups": [{"properties": [], "rollout_percentage": 0}]}}},
+      "assert": {"status": 201}
+    },
+    {
+      "name": "Create a flag that depends on ci-exact (ph-br-024)",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/api/projects/1/feature_flags/", "body": {"key": "ci-dep", "filters": {"groups": [{"properties": [{"key": "{{base_id}}", "type": "flag", "operator": "flag_evaluates_to", "value": true}], "rollout_percentage": 100}]}}},
+      "assert": {"status": 201}
+    },
+    {
+      "name": "Evaluate: exact is case-insensitive, an inactive flag is absent, misses report their set, a dependency is evaluated",
+      "request": {"method": "POST", "url": "http://localhost:{{twins.posthog.port}}/flags/?v=2", "body": {"api_key": "phc_scenario", "distinct_id": "user-1", "person_properties": {"plan": "pro"}}},
+      "assert": {"status": 200, "body": {"$.flags.ci-exact.enabled": true, "$.flags.ci-exact.reason.code": "condition_match", "$.flags.ci-off": {"exists": false}, "$.flags.ci-miss.reason.code": "no_condition_match", "$.flags.ci-miss.reason.condition_index": 1, "$.flags.ci-zero.reason.code": "out_of_rollout_bound", "$.flags.ci-zero.reason.condition_index": 0, "$.flags.minimal.reason.code": "no_group_type", "$.flags.minimal.enabled": false, "$.flags.ci-dep.enabled": true, "$.flags.ci-dep.reason.condition_index": 0}}
+    }
+  ]
+}

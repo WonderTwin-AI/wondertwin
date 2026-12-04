@@ -149,7 +149,7 @@ func (env *flagEnv) matchAllProperties(props []map[string]any, bucketingID strin
 
 // matchProperty tests one property filter {key, value, operator, type}
 // against a user's properties. The operators are the ones the pinned
-// posthog-go v1.12.5 source implements (featureflags.go matchProperty): exact,
+// posthog-go source implements (featureflags.go matchProperty, read at v1.12.5 when this was written; the build now targets v1.44.1): exact,
 // is_not, is_set, is_not_set, icontains, not_icontains, regex, not_regex, gt,
 // gte, lt and lte. A cohort or flag property, an unknown operator, a missing
 // key (except for is_not_set and is_not) and an invalid regular expression
