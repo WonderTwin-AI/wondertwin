@@ -38,6 +38,21 @@ jobs:
           git fetch --quiet origin "$BASE_REF"
           ./scripts/check-governance "origin/$BASE_REF" HEAD
 
+      - name: Refuse new Go code nothing calls yet
+        # Functionality lands in the PR that uses it, so a pull request may
+        # not add Go code without a caller; the same script runs as the
+        # no-mistakes unused-code gate. Its own tests run only when the
+        # script or its tests change.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --quiet origin "$BASE_REF"
+          if ! git diff --quiet "origin/$BASE_REF...HEAD" -- scripts/check-unused-code scripts/test-check-unused-code; then
+            ./scripts/test-check-unused-code
+          fi
+          ./scripts/check-unused-code --base "$(git merge-base "origin/$BASE_REF" HEAD)"
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
