@@ -85,7 +85,10 @@ func New(cfg *Config) *Twin {
 	// so they activate immediately when config is updated at runtime.
 	// Both middleware already guard internally (check cfg value before acting).
 	r.Use(chimw.RequestID)
-	r.Use(chimw.RealIP)
+	// The client address comes from X-Forwarded-For only when the peer is
+	// on loopback, which is where LocalStack's gateway proxies from. RealIP,
+	// used before, trusted those headers from any peer and is deprecated.
+	r.Use(chimw.ClientIPFromXFF("127.0.0.0/8", "::1/128"))
 	r.Use(mw.CORS)
 	r.Use(mw.RequestLog)
 	r.Use(mw.LatencyInjection)
