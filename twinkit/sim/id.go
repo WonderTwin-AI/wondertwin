@@ -29,7 +29,7 @@ func (g *IDGenerator) UUID() string {
 	var buf [16]byte
 	g.rng.mu.Lock()
 	for i := range buf {
-		buf[i] = byte(g.rng.rng.Intn(256))
+		buf[i] = byte(g.rng.rng.Intn(256)) //nolint:gosec // G115: Intn(256) is 0 to 255, so it fits a byte
 	}
 	g.rng.mu.Unlock()
 
@@ -78,7 +78,7 @@ func (g *IDGenerator) Hex(byteLength int) string {
 	buf := make([]byte, byteLength)
 	g.rng.mu.Lock()
 	for i := range buf {
-		buf[i] = byte(g.rng.rng.Intn(256))
+		buf[i] = byte(g.rng.rng.Intn(256)) //nolint:gosec // G115: Intn(256) is 0 to 255, so it fits a byte
 	}
 	g.rng.mu.Unlock()
 	return hex.EncodeToString(buf)

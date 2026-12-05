@@ -155,6 +155,7 @@ func (c *TwinClient) do(method, path string, body any, headers map[string]string
 func (c *TwinClient) doReq(req *http.Request) *Response {
 	c.t.Helper()
 
+	//nolint:gosec // G704: test helper; the URL is the app emulator under test, set by the test itself
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		c.t.Fatalf("request failed: %v", err)

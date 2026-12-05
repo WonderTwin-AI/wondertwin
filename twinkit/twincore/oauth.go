@@ -104,6 +104,7 @@ func (s *OAuthServer) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	if state != "" {
 		location += "&state=" + state
 	}
+	//nolint:gosec // G710: an OAuth authorize endpoint redirects to the caller's redirect_uri by design, as the vendor's does
 	http.Redirect(w, r, location, http.StatusFound)
 }
 

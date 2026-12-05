@@ -106,6 +106,7 @@ func (fr *FaultRegistry) Check(path string) *FaultConfig {
 	fr.mu.RLock()
 	defer fr.mu.RUnlock()
 	if f, ok := fr.faults[path]; ok {
+		//nolint:gosec // G404: decides whether a simulated fault fires; not security-sensitive
 		if f.Rate >= 1.0 || rand.Float64() < f.Rate {
 			return &f
 		}
@@ -321,7 +322,7 @@ func (m *Middleware) LatencyInjection(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if m.cfg.Latency > 0 {
 			// Add some jitter: 80-120% of configured latency
-			jitter := 0.8 + rand.Float64()*0.4
+			jitter := 0.8 + rand.Float64()*0.4 //nolint:gosec // G404: latency jitter; not security-sensitive
 			delay := time.Duration(float64(m.cfg.Latency) * jitter)
 			time.Sleep(delay)
 		}
@@ -332,6 +333,7 @@ func (m *Middleware) LatencyInjection(next http.Handler) http.Handler {
 // RandomFailure randomly returns 500 errors based on the configured fail rate.
 func (m *Middleware) RandomFailure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		//nolint:gosec // G404: decides whether a simulated failure fires; not security-sensitive
 		if m.cfg.FailRate > 0 && rand.Float64() < m.cfg.FailRate {
 			Error(w, http.StatusInternalServerError, "simulated random failure")
 			return
