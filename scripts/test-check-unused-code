@@ -1,0 +1,62 @@
+#!/bin/bash
+# Tests for scripts/check-unused-code, in throwaway repos under a temp dir.
+#   Run: scripts/test-check-unused-code   Exit: 0 all passed, 1 otherwise.
+set -uo pipefail
+CHECK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-unused-code"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+# fresh: an origin with a tiny module on main, and a clone on branch "work".
+fresh() {
+  rm -rf "$T/origin.git" "$T/w"; git init -q --bare -b main "$T/origin.git"; git clone -q "$T/origin.git" "$T/w" 2>/dev/null
+  cd "$T/w" || exit 1; mkdir -p internal/svc pkg/api cmd/app
+  printf 'package main\nfunc main() { run() }\n' > cmd/app/main.go
+  printf 'package main\nfunc run() {}\n' > cmd/app/run.go
+  git add -A; git commit -qm base; git push -q origin main; git checkout -qb work
+}
+commit() { git add -A; git commit -qm change; }
+# case_ <name> <expected-exit> <substring>
+case_() {
+  local name=$1 want=$2 sub=$3 out rc; out=$("$CHECK" 2>&1); rc=$?
+  if [ "$rc" = "$want" ] && [[ "$out" == *"$sub"* ]]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name: rc=$rc want $want; out=$out"; fi
+}
+
+fresh; printf 'package main\nfunc helper() {}\n' > cmd/app/h.go; commit
+case_ "an unexported func nothing calls fails" 1 "cmd/app/h.go: func helper()"
+fresh; printf 'package main\nfunc helper() {}\n' > cmd/app/h.go; printf 'package main\nfunc run() { helper() }\n' > cmd/app/run.go; commit
+case_ "an unexported func with a caller passes" 0 "ok"
+fresh; printf 'package main\nfunc helper() {}\n' > cmd/app/h.go; printf 'package main\nfunc TestX() { helper() }\n' > cmd/app/h_test.go; commit
+case_ "a caller that is only a test does not count" 1 "func helper()"
+fresh; printf 'package svc\nfunc Handle() {}\n' > internal/svc/s.go; commit
+case_ "an exported func in internal/ nothing calls fails" 1 "internal/svc/s.go: func Handle()"
+fresh; printf 'package svc\nfunc Handle() {}\n' > internal/svc/s.go; printf 'package main\nfunc run() { svc.Handle() }\n' > cmd/app/run.go; commit
+case_ "an exported func in internal/ with a caller passes" 0 "ok"
+fresh; printf 'package api\nfunc Public() {}\n' > pkg/api/a.go; commit
+case_ "an exported func outside internal/ is skipped (library API)" 0 "ok"
+fresh; mkdir -p myinternal; printf 'package myinternal\nfunc Public() {}\n' > myinternal/a.go; commit
+case_ "an exported func in a dir ending in internal/ is skipped" 0 "ok"
+fresh; printf 'package svc\ntype Widget struct{}\n' > internal/svc/w.go; commit
+case_ "an unused type in internal/ fails" 1 "type Widget struct"
+fresh; printf 'package svc\ntype Widget struct{}\nfunc (w *Widget) Frobnicate() {}\n' > internal/svc/w.go; printf 'package main\nfunc run() { var w svc.Widget; w.Frobnicate() }\n' > cmd/app/run.go; commit
+case_ "a method called elsewhere passes" 0 "ok"
+fresh; printf 'package svc\ntype Doer interface{ Do() }\ntype Real struct{}\nfunc (Real) Do() {}\nvar _ Doer = Real{}\n' > internal/svc/d.go; printf 'package main\nfunc run() { var d svc.Doer; d.Do(); _ = svc.Real{} }\n' > cmd/app/run.go; commit
+case_ "an interface implementation passes (the interface names the method)" 0 "ok"
+fresh; printf 'package main\nfunc (t T) String() string { return "" }\nfunc init() {}\n' > cmd/app/i.go; commit
+case_ "String and init are never flagged" 0 "ok"
+fresh; printf 'package main\nfunc helper() {}\n' > cmd/app/h.go; printf 'helper\n' > .unused-code-allow; commit
+case_ "a name in .unused-code-allow passes" 0 "ok"
+fresh; printf 'package svc\nfunc Handle() {}\n' > internal/svc/s.go; printf '# declared dependency\npath:internal/svc/**\n' > .unused-code-allow; commit
+case_ "a path glob in .unused-code-allow passes" 0 "ok"
+fresh; printf 'package svc\nfunc Handle() {}\n' > internal/svc/s_test.go; printf 'package svc\nfunc Handle2() {}\n' > internal/svc/x.pb.go; commit
+case_ "test and generated files are not checked" 0 "ok"
+fresh; echo hi > README.md; commit
+case_ "a change with no Go passes" 0 "ok"
+fresh; printf 'package main\nfunc helper() {}\nfunc other() {}\n' > cmd/app/h.go; commit
+out=$("$CHECK" 2>&1); [[ "$out" == *"2 added symbol(s)"* ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL both unused reported: $out"; }
+fresh; out=$("$CHECK" --base nonexistent 2>&1); rc=$?; [ "$rc" = 2 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL a bad base is usage: rc=$rc"; }
+fresh; printf 'package main\nfunc helper() {}\n' > cmd/app/h.go; commit; git rm -q cmd/app/h.go; commit
+case_ "a symbol added then removed in the same branch passes" 0 "ok"
+
+echo "check-unused-code: $pass passed, $fail failed"
+[ "$fail" = 0 ]

@@ -43,7 +43,11 @@ pr:
   publish_intent: false
   appendix: collapsed
 
+# unused-code refuses new Go code nothing calls yet: functionality lands in
+# the PR that uses it. The script is a copy of git/check-unused-code.sh in
+# Tela's dotfiles, kept in the repo so the gate runs on any machine and moves
+# with the repo; ci.yml runs the same script on pull requests.
 gates:
   - name: unused-code
     after: rebase
-    command: "$HOME/dev/dotfiles/git/check-unused-code.sh"
+    command: "./scripts/check-unused-code"

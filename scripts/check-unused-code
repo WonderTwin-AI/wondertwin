@@ -1,0 +1,103 @@
+#!/bin/bash
+# Refuse new Go code that nothing calls yet.
+#
+#   check-unused-code.sh [--base REF]
+#
+# Looks at Go declarations ADDED between the merge base and HEAD (production files only: no
+# _test.go, generated, vendor or testdata) and fails if any has no reference anywhere else
+# in the production tree. "Nothing calls it yet" costs review tokens, gate time and upkeep
+# before it earns anything. The fix is a vertical slice: add the caller in the same change.
+#
+# WHAT IS CHECKED (the scope the baseline report recommends,
+# docs/dotfiles/speculative-code-baseline.md):
+#   * top-level funcs and methods and top-level types that are UNEXPORTED, or that sit in an
+#     `internal/` package. Exported symbols elsewhere are skipped: a library package has
+#     callers in other modules this script cannot see.
+#   * a name counts as used if any other line of a production .go file contains it as a whole
+#     word. That is a heuristic: a name shared with an unrelated symbol reads as used (a miss,
+#     never a false alarm), and an interface declaring the method counts as a use, which is
+#     why interface implementations pass. main, init and the usual stdlib-interface methods
+#     (String, Error, Read, ServeHTTP, MarshalJSON, ...) are never flagged.
+#   * Tests do not count as callers.
+#
+# ALLOWLIST: `.unused-code-allow` at the repo root, one entry per line, `#` comments:
+#     SymbolName            a symbol that is meant to be used from outside (a declared dependency)
+#     path:internal/x/**    every symbol in files matching the glob
+# The file is part of the change, so review sees every entry that is added.
+#
+# Base: --base REF, else the merge base with the origin default branch, else local main
+# (as check-change-size.sh). Exit: 0 clean, 1 unused symbols, 2 usage or no base.
+# Run as a no-mistakes `gates:` entry after rebase; opt-in per repo (gate-kit.sh --unused-code).
+set -uo pipefail
+
+usage() { echo "usage: $0 [--base REF]" >&2; exit 2; }
+base=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base) [ $# -ge 2 ] && [ -n "$2" ] || usage; base=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+if [ -z "$base" ]; then
+  branch=$(git ls-remote --symref origin HEAD 2>/dev/null | sed -n 's#^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p')
+  if [ -n "$branch" ] && git fetch -q origin "$branch" 2>/dev/null; then
+    base=$(git merge-base HEAD FETCH_HEAD 2>/dev/null)
+  fi
+  [ -n "$base" ] || base=$(git merge-base HEAD main 2>/dev/null)
+fi
+[ -n "$base" ] || { echo "check-unused-code: no base found; pass --base REF" >&2; exit 2; }
+git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "check-unused-code: invalid base '$base'" >&2; exit 2; }
+root=$(git rev-parse --show-toplevel) || exit 2
+cd "$root" || exit 2
+
+python3 - "$base" <<'PY'
+import fnmatch, os, re, subprocess, sys
+base = sys.argv[1]
+def git(*a):
+    r = subprocess.run(["git", *a], capture_output=True, text=True, errors="replace")
+    if r.returncode: print("check-unused-code: git " + " ".join(a[:2]) + " failed", file=sys.stderr); sys.exit(2)
+    return r.stdout
+
+SKIP = re.compile(r"(_test\.go|\.pb\.go|_gen\.go|\.gen\.go|zz_generated[^/]*|mock_[^/]*\.go|_mock\.go)$|(^|/)(vendor|testdata)/")
+IMPLICIT = {"main", "init", "String", "Error", "Read", "Write", "Close", "Len", "Less", "Swap", "Unwrap", "Is", "As",
+            "ServeHTTP", "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText", "Scan", "Value", "Format", "Seq"}
+
+allow_names, allow_paths = set(), []
+try:
+    for l in open(".unused-code-allow").read().splitlines():
+        l = l.split("#", 1)[0].strip()
+        if l.startswith("path:"): allow_paths.append(l[5:].strip())
+        elif l: allow_names.add(l)
+except OSError:
+    pass
+
+# Added declarations: (file, name) from `+func`/`+type` lines of a zero-context diff.
+added, cur = [], None
+for line in git("diff", "-U0", "--no-renames", base, "HEAD", "--", "*.go").splitlines():
+    if line.startswith("+++ "):
+        cur = line[6:] if line.startswith("+++ b/") else None
+    elif cur and not SKIP.search(cur):
+        m = re.match(r"^\+func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)", line) or re.match(r"^\+type\s+([A-Za-z_]\w*)", line)
+        if m: added.append((cur, m.group(1), line[1:].strip()))
+
+# Every production line of the tree at HEAD, once.
+files = [f for f in git("ls-files", "*.go").splitlines() if not SKIP.search(f)]
+text = {f: open(f, errors="replace").read().splitlines() for f in files if os.path.isfile(f)}
+
+bad = []
+for f, name, decl in added:
+    exported = name[0].isupper()
+    if name in IMPLICIT or name in allow_names or any(fnmatch.fnmatch(f, p) for p in allow_paths): continue
+    if exported and "/internal/" not in "/" + f: continue
+    word = re.compile(r"\b" + re.escape(name) + r"\b")
+    used = any(word.search(l) and not (g == f and l.strip() == decl) for g, ls in text.items() for l in ls)
+    if not used: bad.append(f"{f}: {decl.split('{')[0].strip()}")
+
+if bad:
+    print(f"check-unused-code: {len(bad)} added symbol(s) nothing calls yet:", file=sys.stderr)
+    for b in bad: print("  " + b, file=sys.stderr)
+    print("Add the caller in this change (a vertical slice), or list a symbol meant for outside use in .unused-code-allow.", file=sys.stderr)
+    sys.exit(1)
+print("check-unused-code: ok")
+PY
