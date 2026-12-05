@@ -24,12 +24,13 @@
 # `test` runs only the packages the branch can affect, picked by
 # scripts/select-tests against origin/main; ci.yml runs the same selector on
 # PRs and the full suite on main and nightly. The selector prints ./... when it
-# cannot tell, and the `||` covers it failing outright. twinkit is its own
-# module, which `go test ./...` at the root never reaches, so its tests run
-# after the selection only when the branch touches twinkit/ (`--module`).
+# cannot tell, and the `||` covers it failing outright. twinkit and
+# docs/TWIN_TEMPLATE are their own modules, which root commands never reach;
+# scripts/nested-modules vets, tests and lints them only when the branch
+# touches them (the template also when twinkit changes, since it builds on it).
 commands:
-  test: 'pkgs=$(./scripts/select-tests origin/main) || pkgs=./...; go test $pkgs -count=1 -timeout 120s && { tk=$(./scripts/select-tests --module twinkit origin/main) || tk=./...; [ -z "$tk" ] || { cd twinkit && go test $tk -count=1 -timeout 120s; }; }'
-  lint: 'golangci-lint cache clean && golangci-lint run ./... && go vet ./... && go run ./cmd/validate-schemas/ && { test -z "$(gofmt -l .)" || { echo "unformatted files (run gofmt -w .):"; gofmt -l .; exit 1; }; }'
+  test: 'pkgs=$(./scripts/select-tests origin/main) || pkgs=./...; go test $pkgs -count=1 -timeout 120s && ./scripts/nested-modules test origin/main'
+  lint: 'golangci-lint cache clean && golangci-lint run ./... && go vet ./... && go run ./cmd/validate-schemas/ && ./scripts/nested-modules lint origin/main && { test -z "$(gofmt -l .)" || { echo "unformatted files (run gofmt -w .):"; gofmt -l .; exit 1; }; }'
   format: "gofmt -w ."
 
 # PRs are drafted from the LocalStack template (Motivation / Changes / Tests /
