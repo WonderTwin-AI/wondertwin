@@ -1,0 +1,64 @@
+#!/bin/sh
+# Vet and test, or lint, the nested Go modules a change can affect.
+#
+# twinkit/ and docs/TWIN_TEMPLATE/ each have their own go.mod, so commands run
+# at the repo root never reach them. Each runs only when its inputs changed:
+# twinkit when twinkit/ did, and the template when it or twinkit/ did, since
+# its go.mod replaces twinkit with ../../twinkit. Without BASE everything runs,
+# which is what the nightly and manual full runs pass. When select-tests
+# cannot tell whether a module changed, the module runs.
+#
+# Usage: scripts/nested-modules {list|test|lint} [BASE]
+#   list  print the module directories that would run, one per line
+#   test  go vet and go test each of them
+#   lint  golangci-lint each of them with the root config (gofmt at the
+#         root already walks into them)
+set -eu
+
+usage="usage: scripts/nested-modules {list|test|lint} [BASE]"
+cmd=${1:?$usage}
+case "$cmd" in
+list | test | lint) ;;
+*)
+	echo "$usage" >&2
+	exit 2
+	;;
+esac
+base=${2:-}
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+changed() {
+	[ -z "$base" ] && return 0
+	out=$("$here/select-tests" --module "$1" "$base") || return 0
+	[ -n "$out" ]
+}
+
+modules=""
+if changed twinkit; then
+	modules="twinkit docs/TWIN_TEMPLATE"
+elif changed docs/TWIN_TEMPLATE; then
+	modules="docs/TWIN_TEMPLATE"
+fi
+
+if [ -z "$modules" ]; then
+	echo "nested-modules: twinkit/ and docs/TWIN_TEMPLATE/ unchanged; they run nightly" >&2
+	exit 0
+fi
+
+for dir in $modules; do
+	case "$cmd" in
+	list)
+		echo "$dir"
+		;;
+	test)
+		echo "nested-modules: vet and test $dir" >&2
+		(cd "$dir" && go vet ./... && go test ./... -count=1 -timeout 120s)
+		;;
+	lint)
+		echo "nested-modules: lint $dir" >&2
+		(cd "$dir" && golangci-lint run -c "$root/.golangci.yml" ./...)
+		;;
+	esac
+done

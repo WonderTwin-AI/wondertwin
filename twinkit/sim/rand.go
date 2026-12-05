@@ -16,6 +16,7 @@ type Rand struct {
 
 // NewRand creates a new deterministic random source with the given seed.
 func NewRand(seed int64) *Rand {
+	//nolint:gosec // G404: seeded on purpose, so a seed replays the same IDs and outcomes; never used for secrets
 	return &Rand{rng: rand.New(rand.NewSource(seed))}
 }
 

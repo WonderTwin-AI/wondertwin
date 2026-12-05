@@ -2,10 +2,13 @@ package twincore
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
+
+	chimw "github.com/go-chi/chi/v5/middleware"
 )
 
 // RateLimitConfig defines rate limiting behavior.
@@ -114,7 +117,7 @@ func (rl *RateLimiter) scopeKey(r *http.Request) string {
 		}
 		return "token:anonymous"
 	case "ip":
-		return "ip:" + r.RemoteAddr
+		return "ip:" + clientIP(r)
 	default:
 		return "global"
 	}
@@ -150,4 +153,16 @@ func (m *Middleware) RateLimit(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// clientIP is the address the server's client IP middleware resolved, or the
+// TCP peer's host when it resolved none (a direct caller, or no middleware).
+func clientIP(r *http.Request) string {
+	if ip := chimw.GetClientIP(r.Context()); ip != "" {
+		return ip
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }
